@@ -1,0 +1,9 @@
+{
+  "platform": { "apiRuntime": "python:3.11" },
+  "globalHeaders": {
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store"
+  }
+}

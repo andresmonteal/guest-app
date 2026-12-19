@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.db*
+.env*
+local.settings.json
+.local-*
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfplan
+crash*.log
+guest-registration*.json
+*firebase-adminsdk*.json
+
+/infra/

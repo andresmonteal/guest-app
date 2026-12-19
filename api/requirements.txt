@@ -1,0 +1,2 @@
+azure-functions>=1.21,<2
+google-cloud-firestore>=2.19,<3

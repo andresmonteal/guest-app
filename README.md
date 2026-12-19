@@ -1,0 +1,39 @@
+# Estadía · Armenia
+
+Standalone registration for one host team. No tracker integration, cloud resources, external scripts, document scans, CSV exports or Vecindapp automation.
+
+## Local demo
+
+From the repository root, run `python3 local.py` and visit http://127.0.0.1:8080/. In another terminal use `cat .local-host` and enter the generated key. Keep it private. Local mode needs only Python 3.9+ and binds to loopback. Use synthetic data only. Local SQLite (guest.db) and the key are ignored by Git. Stop the server before removing .local-host to rotate it. Refreshing the host page requires signing in again.
+
+Choose **Nueva reserva**. Dates are Colombia wall time (UTC−5). Copy the link and save the separate code immediately. Share the code through a separate channel. The fragment is a random public booking identifier. Only the hashed code is stored. Access expires at checkout. **Revocar** disables access and **Generar nuevo código** rotates the code for the same URL. The local URL works on this computer only.
+
+The lead can add the whole group or return to add missing people. First submission sets purpose and plate. Document type plus uppercased number ignoring whitespace identifies a guest within one booking. Retries preserve the original record. No guest lookup or editing is available. Required fields block incomplete records. Blank slots show all missing fields. **Actualizar** reloads the host view.
+
+Copy each row manually into Turista / Huésped. Order is unit, window, names, surnames, document type, number, email, phone, residence, origin, purpose and optional plate. Only tick **Turista aprobado** after confirming approval. Particular is independent. To correct an erroneous submission in this MVP, delete and recreate the booking.
+
+## Deletion
+
+Sign in, choose **Revisar → Eliminar reserva** and confirm. This removes the entire SQLite row or Firestore document including guests, authorizations and link hash. Backups, copied text and records in external systems have separate retention.
+
+## Tests
+
+With local.py running on port 8080, run in a second terminal with modern Python and OpenSSL.
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r api/requirements.txt playwright
+.venv/bin/playwright install chromium
+.venv/bin/python -m unittest -v test_api test_firestore
+.venv/bin/python smoke.py
+```
+
+API tests call the Functions handler with simulated platform principals and in-memory SQLite. Browser smoke uses a synthetic booking and deletes it on success. Test dates assume execution before March 2035.
+
+## Before deployment
+
+- Use a dedicated Azure Static Web App with web as static root, no frontend build and api as the managed Python Functions source. Use a supported Python runtime with OpenSSL. Never publish the repo root, local server, keys or database.
+- Enable Microsoft Entra login at /.auth/login/aad and grant the custom host role only to trusted hosts. All hosts share all bookings. Keep the API accessible to anonymous guests. The function trusts the platform-injected x-ms-client-principal header only behind SWA. Never expose this handler directly. Verify spoofed headers are stripped and anonymous and ordinary signed-in users cannot access host operations.
+- Use the dedicated Firebase project's default Firestore database. Check the Rules tab against firestore.rules. The API creates bookings automatically. Server access uses IAM. Grant a dedicated guest-api service account Cloud Datastore User in this isolated project. This role covers all documents in the project.
+- For managed Functions store the service account JSON as FIRESTORE_SERVICE_ACCOUNT_JSON in Azure Static Web Apps backend environment variables only. Keep keys outside the repository, restrict access and rotate regularly. Do not use a Firebase Admin or project owner key. Avoid preview deployments with production secrets.
+- Test real identity propagation, Firestore reads, conditional updates, conflicts and deletion in isolation before accepting guests. Review retention, backups, privacy notice, rate limits and access controls. Keep body/header capture and sensitive diagnostics off. The MVP loads all bookings for host review and is intended for small volumes.
