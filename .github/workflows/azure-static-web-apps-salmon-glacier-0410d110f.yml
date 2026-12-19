@@ -19,6 +19,13 @@ jobs:
         with:
           submodules: true
           lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Package and check Functions dependencies
+        run: |
+          python -m pip install --target api/.python_packages/lib/site-packages --platform manylinux2014_x86_64 --only-binary=:all: -r api/requirements.txt
+          PYTHONPATH=api/.python_packages/lib/site-packages python -m unittest test_api test_firestore
       - name: Build And Deploy
         id: builddeploy
         uses: Azure/static-web-apps-deploy@v1
@@ -29,6 +36,7 @@ jobs:
           ###### Repository/Build Configurations - These values can be configured to match your app requirements. ######
           # For more information regarding Static Web App workflow configurations, please visit: https://aka.ms/swaworkflowconfig
           app_location: "./web" # App source code path
+          skip_api_build: true
           api_location: "api" # Api source code path - optional
           output_location: "" # Built app content directory - optional
           ###### End of Repository/Build Configurations ######

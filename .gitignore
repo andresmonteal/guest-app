@@ -13,3 +13,4 @@ guest-registration*.json
 *firebase-adminsdk*.json
 
 /infra/
+.python_packages/
