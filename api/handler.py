@@ -1,13 +1,22 @@
 import base64
 import json
+import os
 
 import azure.functions as func
 from core import handle
 
 
 def storage():
-    from firestore_store import storage as get_store
-    return get_store()
+    if not os.getenv("FIRESTORE_SERVICE_ACCOUNT_JSON"):
+        raise RuntimeError("CONFIG")
+    try:
+        from firestore_store import storage as get_store
+    except Exception:
+        raise RuntimeError("SDK") from None
+    try:
+        return get_store()
+    except Exception:
+        raise RuntimeError("INIT") from None
 
 
 def authorized(headers):
@@ -27,6 +36,9 @@ def registration(req: func.HttpRequest):
         if isinstance(data, dict) and data.get("action") not in ("open", "submit") and not host:
             return func.HttpResponse(json.dumps({"error":"Acceso restringido."}), status_code=403, mimetype="application/json", headers={"Cache-Control":"no-store"})
         status, body = handle(storage(), data, host)
+    except RuntimeError as exc:
+        code = str(exc) if str(exc) in {"CONFIG", "SDK", "INIT"} else "API"
+        status, body = 503, {"error": "Servicio no disponible.", "code": code}
     except ValueError:
         status, body = 400, {"error": "Datos inválidos."}
     except Exception:
