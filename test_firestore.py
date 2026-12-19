@@ -1,34 +1,33 @@
 import sys
 import unittest
-from datetime import datetime, timezone
 from unittest.mock import Mock
 
 sys.path.insert(0, "api")
-from firestore_store import Firestore, FailedPrecondition, Problem
-from google.cloud.firestore_v1.document import DocumentReference
+from firestore_store import Firestore, Problem
 
 
 class FirestoreTests(unittest.TestCase):
     def test_writes(self):
-        client = Mock()
-        store = Firestore(client)
-        ref = Mock(spec=DocumentReference)
-        client.collection.assert_called_once_with("bookings")
-        store.bookings.document.return_value = ref
-        data = {"id": "demo", "guests": []}
+        session = Mock()
+        store = Firestore(session, "demo")
+        data = {"id": "demo", "expected": 4, "guests": [{"number": "00AB", "approved": False}]}
+        session.request.return_value.status_code = 200
         store.save(data)
-        ref.create.assert_called_once_with(data)
-        doc = ref.get.return_value
-        doc.exists = True
-        doc.update_time = datetime.now(timezone.utc)
-        doc.to_dict.return_value = data
+        opts = session.request.call_args.kwargs
+        self.assertEqual(opts["params"], {"currentDocument.exists": "false"})
+        doc = dict(opts["json"], updateTime="2026-01-01T00:00:00Z")
+        session.get.return_value.json.return_value = doc
         booking = store.get("demo")
+        self.assertEqual(booking, dict(data, _version=doc["updateTime"]))
+        session.get.return_value.json.side_effect = [{"nextPageToken":"next"}, {"documents":[doc]}]
+        self.assertEqual(list(store.all()), [data])
         store.save(booking)
-        self.assertEqual(ref.update.call_args.args[0], data)
-        self.assertEqual(ref.update.call_args.kwargs["option"]._last_update_time, doc.update_time)
-        ref.update.side_effect = FailedPrecondition("stale")
+        self.assertEqual(session.request.call_args.kwargs["json"], opts["json"])
+        session.request.return_value.status_code = 409
         with self.assertRaises(Problem) as caught:
             store.save(booking)
         self.assertEqual(caught.exception.status, 409)
+        session.request.return_value.status_code = 200
         store.delete(booking)
-        self.assertEqual(ref.delete.call_args.kwargs["option"]._last_update_time, doc.update_time)
+        self.assertEqual(session.request.call_args.kwargs["params"],
+                         {"currentDocument.updateTime": doc["updateTime"]})
