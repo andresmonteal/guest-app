@@ -12,8 +12,8 @@ async function api(action,data={}){
   const headers={'Content-Type':'application/json'}
   if(token) headers.Authorization='Bearer '+token
   const r=await fetch('/api/registration',{method:'POST',headers,body:JSON.stringify({...data,action})})
-  const body=await r.json()
-  if(!r.ok) throw Error(body.error||'Intenta de nuevo.')
+  const body=await r.json().catch(()=>null)
+  if(!r.ok||!body) throw Object.assign(Error(body?.error||'Servicio no disponible.'),{status:r.status})
   return body
 }
 window.onunhandledrejection=e=>{e.preventDefault();note(e.reason.message)}
@@ -40,7 +40,19 @@ async function list(){
   let bookings
   try{bookings=await api('list')}catch(e){
     main.className='narrow'
-    main.innerHTML=`<h1>Acceso de anfitrión</h1><section>${local?`<form>${fields([['key','Clave local (.local-host)','password']])}<br><br><button type=submit>Entrar</button></form>`:'<p>Necesitas el rol de anfitrión.</p><a href="/.auth/login/aad">Entrar con Microsoft</a>'}</section>`
+    if(![401,403].includes(e.status)){
+      main.innerHTML=`<h1>Reservas</h1><section><p>No se pudo conectar con el servicio de reservas${e.status?' (HTTP '+e.status+')':''}. Intenta de nuevo en unos minutos.</p><button>Reintentar</button></section>`
+      $('main button').onclick=list
+      return
+    }
+    if(!local){
+      const session=await fetch('/.auth/me',{cache:'no-store'}).then(r=>r.json()).catch(()=>null)
+      if(session?.clientPrincipal){
+        main.innerHTML='<h1>Acceso de anfitrión</h1><section><p>Tu cuenta inició sesión, pero no tiene acceso a las reservas. Verifica que aceptaste la invitación con el rol host.</p><a href="/.auth/logout">Cerrar sesión</a></section>'
+        return
+      }
+    }
+    main.innerHTML=`<h1>Acceso de anfitrión</h1><section>${local?`<form>${fields([['key','Clave local (.local-host)','password']])}<br><br><button type=submit>Entrar</button></form>`:'<p>Inicia sesión para ver tus reservas.</p><a href="/.auth/login/aad">Entrar con Microsoft</a>'}</section>`
     if(local) submit(d=>{token=d.key;list()})
     if(token) note(e.message)
     return

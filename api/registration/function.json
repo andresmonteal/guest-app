@@ -1,0 +1,19 @@
+{
+  "scriptFile": "../handler.py",
+  "entryPoint": "registration",
+  "bindings": [
+    {
+      "name": "req",
+      "type": "httpTrigger",
+      "direction": "in",
+      "authLevel": "anonymous",
+      "methods": ["post"],
+      "route": "registration"
+    },
+    {
+      "name": "$return",
+      "type": "http",
+      "direction": "out"
+    }
+  ]
+}

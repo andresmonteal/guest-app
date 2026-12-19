@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 os.environ["GUEST_DB"] = ":memory:"
 sys.path.insert(0, "api")
-import function_app as f
+import handler as f
 from local import store
 
 

@@ -1,15 +1,12 @@
-import base64
 import json
 import os
 from functools import lru_cache
 
-import azure.functions as func
 from google.cloud import firestore
 from google.api_core.exceptions import Conflict, FailedPrecondition, NotFound
 from google.oauth2 import service_account
-from core import Problem, handle
+from core import Problem
 
-app = func.FunctionApp()
 
 
 class Firestore:
@@ -49,25 +46,3 @@ def storage():
     info = json.loads(os.environ["FIRESTORE_SERVICE_ACCOUNT_JSON"])
     credentials = service_account.Credentials.from_service_account_info(info)
     return Firestore(firestore.Client(project=info["project_id"], credentials=credentials))
-
-
-def authorized(headers):
-    try:
-        p = json.loads(base64.b64decode(headers["x-ms-client-principal"]))
-        return bool(p["userId"] and "host" in p["userRoles"] and "authenticated" in p["userRoles"])
-    except Exception:
-        return False
-
-
-@app.route(route="registration", methods=["POST"], auth_level=func.AuthLevel.ANONYMOUS)
-def registration(req: func.HttpRequest):
-    try:
-        if req.headers.get("content-type", "").split(";")[0] != "application/json" or len(req.get_body()) > 500000:
-            raise ValueError()
-        status, body = handle(storage(), req.get_json(), authorized(req.headers))
-    except ValueError:
-        status, body = 400, {"error": "Datos inválidos."}
-    except Exception:
-        status, body = 503, {"error": "Servicio no disponible."}
-    return func.HttpResponse(json.dumps(body), status_code=status, mimetype="application/json",
-                             headers={"Cache-Control": "no-store"})

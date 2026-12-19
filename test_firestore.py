@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from unittest.mock import Mock
 
 sys.path.insert(0, "api")
-from function_app import Firestore, FailedPrecondition, Problem
+from firestore_store import Firestore, FailedPrecondition, Problem
 from google.cloud.firestore_v1.document import DocumentReference
 
 
