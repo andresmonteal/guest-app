@@ -54,8 +54,46 @@ class Tests(unittest.TestCase):
         self.assertEqual([p["minor"] for p in people], [False, True])
         self.assertEqual(people[0]["phone"], "+34612345678")
 
+    def test_completion_and_scoped_reopening(self):
+        a = self.create()
+        ident = a["id"]
+        p = dict(names="Demo", firstSurname="Example", birthDate="2000-01-01", phoneCountry="CO",
+                 residenceCountry="CO", originCountry="CO", type="Pasaporte", number="00XY",
+                 phone="+573000000000", email="a@example.org", residence="Cali", origin="Pereira")
+        group = [dict(p, number=str(i)) for i in range(4)]
+        for pair in (group[:2],group[:2],group[2:]):
+            self.request("submit", **a, guests=pair, purpose="Otro")
+        self.assertFalse(store.get(ident)["hash"])
+        self.request("open", 403, **a)
+        self.request("submit", 403, **a, guests=group, purpose="Otro")
+        self.host("renew", status=409, id=ident)
+        self.host("status", id=ident, index=1, key="approved", value=True)
+        original = store.get(ident)["guests"]
+        key = self.host("correct", id=ident, index=1)["code"]
+        token = dict(id=ident,code=key)
+        info = self.request("open", **token)
+        self.assertEqual(info["expected"], 1)
+        self.assertTrue(info["correction"])
+        self.assertNotIn("guests", info)
+        self.request("submit",400, **token, guests=group)
+        self.request("submit",409, **token, guests=[group[0]])
+        self.request("submit", **token, guests=[dict(group[1],names="Changed")], index=0)
+        self.request("open",403, **token)
+        self.request("submit",403, **token, guests=[p])
+        people = store.get(ident)["guests"]
+        self.assertEqual(people[1]["names"],"Changed")
+        self.assertFalse(people[1]["approved"])
+        self.assertEqual(people[:1]+people[2:], original[:1]+original[2:])
+        self.host("status", status=409, id=ident, index=1, key="approved", value=True)
+        extra = self.host("extend", id=ident, expected=5)
+        self.request("open",403, **a)
+        self.request("submit", id=ident, code=extra["code"], guests=[p], purpose="Otro")
+        self.assertEqual(len(store.get(ident)["guests"]),5)
+        self.assertFalse(store.get(ident)["active"])
+        self.request("open",403,id=ident,code=extra["code"])
+
     def test_roles(self):
-        for action in ["list","create","delete","renew","status","revoke"]:
+        for action in ["list","create","delete","renew","extend","correct","status","revoke"]:
             self.request(action, 403)
             self.request(action, 403, ["authenticated"])
 
@@ -66,7 +104,7 @@ class Tests(unittest.TestCase):
                  phone="+573000000000", email="a@example.org", residence="Cali", origin="Pereira")
         self.request("submit", 400, **a, guests=[dict(p, number=123)], purpose="Turismo y vacaciones")
         self.assertEqual(self.request("submit", **a, guests=[p], purpose="Turismo y vacaciones"), {"ok":True})
-        self.assertEqual(set(self.request("open", **a)), {"expected","arrival","today","countries","purposes"})
+        self.assertEqual(set(self.request("open", **a)), {"expected","arrival","today","countries","purposes","correction"})
         self.host("delete", **a)
         self.assertIsNone(store.get(a["id"]))
         self.request("open", 403, **a)

@@ -6,11 +6,18 @@ Standalone registration for one host team. No tracker integration, external scri
 
 From the repository root, run `python3 -m venv .venv`, `.venv/bin/pip install -r api/requirements.txt`, then `.venv/bin/python local.py` and visit http://127.0.0.1:8080/. In another terminal use `cat .local-host` and enter the generated key. Keep it private. Local mode binds to loopback. Use synthetic data only. Local SQLite (guest.db) and the key are ignored by Git. Stop the server before removing .local-host to rotate it. Refreshing the host page requires signing in again.
 
-Choose **Nueva reserva**. Pick dates only. Check-in is 15:00 and checkout is 11:00 in America/Bogota. Previously saved times are retained. Copy the link and save the separate code immediately. Share the code through a separate channel. The fragment is a random public booking identifier. Only the hashed code is stored. Access expires at checkout. **Revocar** disables access and **Generar nuevo código** rotates the code for the same URL. The local URL works on this computer only.
+Choose **Nueva reserva**. Pick dates only. Check-in is 15:00 and checkout is 11:00 in America/Bogota. Previously saved times are retained. Copy the link and save the separate code immediately. Share the code through a separate channel. The fragment is a random public booking identifier. Only the hashed code is stored. The server clears the code hash when the guest count is reached and rejects all codes at checkout. **Revocar** disables access immediately. **Nuevo código de registro** replaces the code for the same URL while spaces remain. Old full bookings also reject their original codes. The local URL works on this computer only.
 
-The lead can add the whole group or return to add missing people. First submission sets purpose and plate. Document type plus uppercased number ignoring whitespace identifies a guest within one booking. Retries preserve the original record. No guest lookup or editing is available. Required fields block incomplete records. Blank slots show all missing fields. **Actualizar** reloads the host view.
+The lead can add the whole group or return to add missing people. First submission sets purpose and plate. Document type plus uppercased number ignoring whitespace identifies a guest within one booking. Retries preserve the original record. The form never displays saved guest details. Required fields block incomplete records. Blank slots show all missing fields. **Actualizar** reloads the host view.
 
-Copy each row manually into Turista / Huésped. Order is unit, window, names, first surname, optional second surname, birth date, document type, number, email, international phone, residence country and city, departure country and city, purpose and optional plate. Only tick **Turista aprobado** after confirming approval. Particular is independent. To correct an erroneous submission in this MVP, delete and recreate the booking.
+Copy each row manually into Turista / Huésped. Order is unit, window, names, first surname, optional second surname, birth date, document type, number, email, international phone, residence country and city, departure country and city, purpose and optional plate. Only tick **Turista aprobado** after confirming approval. Particular is independent.
+
+## Reopening a booking
+
+- **Ampliar grupo** sets a higher total (up to 50) and issues a fresh code. The first submission’s trip purpose and plate stay unchanged.
+- **Pedir corrección** issues a one-use code for the selected person. Send it only to that guest. The original record stays intact until a valid replacement is received. The replacement returns to pending in Vecindapp. Particular is retained only for an unchanged document type and number.
+- Only one code works per booking at a time. If correcting a partial group, issue another registration code afterwards to fill remaining places. Refresh before approving corrected records.
+- Closing access blocks guest operations. The static page remains public. Malformed codes are rejected before a document lookup. Well-formed requests can still consume API and database quota. No network rate limiter is configured.
 
 Guests under 18 on arrival show a notice in both views. The app does not verify parental authorization or submit to SIRE. The trip purposes are descriptive choices, not official reporting codes.
 

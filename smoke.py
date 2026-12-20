@@ -14,7 +14,7 @@ with sync_playwright() as pw:
         h.fill(f'[name={k}]',v)
     h.click('[type=submit]')
     code=h.inner_text('#secret')
-    link=h.locator('p').filter(has_text='Enlace válido').inner_text().splitlines()[-1]
+    link=h.locator('p').filter(has_text='Registro abierto').inner_text().splitlines()[-1]
     g=browser.new_page(viewport={'width':375,'height':812})
     g.set_default_timeout(3500)
     for start,count in [(0,2),(0,2),(2,4)]:
@@ -66,6 +66,31 @@ with sync_playwright() as pw:
     expect(h.locator('article').first).to_contain_text('Pendiente en Vecindapp')
     h.locator('[name=approved]').first.click()
     expect(h.locator('article .tag').first).to_have_text('Aprobado')
+    expect(h.locator('#link')).to_have_count(0)
+    g.reload()
+    g.fill('[name=code]',code)
+    g.click('[type=submit]')
+    expect(g.locator('output')).to_contain_text('inactivo')
+    h.once('dialog',lambda dialog: dialog.accept())
+    h.locator('.correct').first.click()
+    correction=h.inner_text('#secret')
+    g.fill('[name=code]',correction)
+    g.click('[type=submit]')
+    expect(g.locator('h1')).to_have_text('Corrige tus datos')
+    expect(g.locator('[name=names]')).to_have_value('')
+    g.select_option('[name=type]', 'Pasaporte')
+    for k,v in dict(names='Cambio',firstSurname='Ejemplo',birthDate='1990-01-01',number='00A0',
+                    email='test@example.org',phone='3001234567',residence='Cali',origin='Cali').items():
+        g.fill(f'[name={k}]',v)
+    g.click('[type=submit]')
+    expect(g.locator('h1')).to_have_text('Corrección recibida')
+    h.click('#refresh')
+    expect(h.locator('article').first).to_contain_text('Cambio')
+    expect(h.locator('article').first).to_contain_text('Pendiente en Vecindapp')
+    h.once('dialog',lambda dialog: dialog.accept('5'))
+    h.click('#extend')
+    expect(h.locator('main strong')).to_have_text('4 de 5 huéspedes')
+    assert h.inner_text('#secret') != correction
     h.on('dialog',lambda dialog: dialog.accept())
     h.click('#delete')
     h.wait_for_selector('#new')

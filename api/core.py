@@ -66,7 +66,14 @@ def digest(code):
     return hashlib.sha256(code.encode()).hexdigest()
 
 
+def close_access(b):
+    b.update(active=False, hash="")
+    b.pop("correction", None)
+
+
 def public(b):
+    if len(b["guests"]) >= b["expected"] and "correction" not in b:
+        close_access(b)
     return {k: v for k, v in b.items() if not k.startswith("_") and k != "hash"}
 
 
@@ -102,27 +109,47 @@ def execute(store, d, host):
     else:
         ident = field(d, "id")
         check(re.fullmatch("[a-f0-9]{32}", ident))
+        denied = "Código incorrecto o enlace inactivo. Pide un nuevo código a tu anfitrión."
+        if guest:
+            code = field(d, "code", True)
+            check(re.fullmatch(r"[a-zA-Z0-9_-]{24}", code), denied, 403)
         b = store.get(ident)
         if guest:
-            check(b and b["hash"] and date(b["end"]) > now and
-                  secrets.compare_digest(b["hash"], digest(field(d, "code", True))),
-                  "Código incorrecto o enlace inactivo.", 403)
+            check(b and b.get("hash") and b.get("active") and date(b["end"]) > now and
+                  secrets.compare_digest(b["hash"], digest(code)), denied, 403)
+            target = b.get("correction")
+            correcting = target is not None
+            check(correcting or len(b["guests"]) < b["expected"], denied, 403)
+            limit = 1 if correcting else b["expected"]
             if action == "open":
-                return dict(expected=b["expected"], arrival=b["start"][:10],
+                return dict(expected=limit, correction=correcting, arrival=b["start"][:10],
                             today=now.date().isoformat(), countries=COUNTRIES, purposes=PURPOSES)
             rows = d.get("guests")
-            check(isinstance(rows, list) and 1 <= len(rows) <= b["expected"])
-            purpose, plate = field(d, "purpose"), field(d, "plate", True)
-            check(purpose in PURPOSES, "Selecciona el motivo del viaje.")
-            seen = {identity(p) for p in b["guests"]}
+            check(isinstance(rows, list) and 1 <= len(rows) <= limit)
+            guests = list(b["guests"])
+            seen = {identity(p) for i, p in enumerate(guests) if i != target}
             for row in rows:
                 p = person(row, date(b["start"]).date())
-                if identity(p) not in seen:
+                if correcting:
+                    check(identity(p) not in seen, "Verifica los datos con tu anfitrión.", 409)
+                    old = guests[target]
+                    guests[target] = dict(p, approved=False,
+                                          particular=old["particular"] and identity(old) == identity(p),
+                                          revision=old.get("revision", 0) + 1)
+                elif identity(p) not in seen:
                     seen.add(identity(p))
-                    b["guests"].append(dict(p, approved=False, particular=False))
-            check(len(seen) <= b["expected"], "Verifica el grupo con tu anfitrión.", 409)
-            if not b["purpose"]:
-                b.update(purpose=purpose, plate=plate)
+                    guests.append(dict(p, approved=False, particular=False))
+            check(len(guests) <= b["expected"], "Verifica el grupo con tu anfitrión.", 409)
+            if not correcting:
+                purpose, plate = field(d, "purpose"), field(d, "plate", True)
+                check(purpose in PURPOSES, "Selecciona el motivo del viaje.")
+                if len(guests) == len(b["guests"]):
+                    return dict(ok=True)
+                if not b["purpose"]:
+                    b.update(purpose=purpose, plate=plate)
+            b["guests"] = guests
+            if correcting or len(guests) == b["expected"]:
+                close_access(b)
             store.save(b)
             return dict(ok=True)
         check(b, "Reserva inexistente.", 404)
@@ -133,15 +160,28 @@ def execute(store, d, host):
             i, key = d.get("index"), d.get("key")
             check(type(i) is int and 0 <= i < len(b["guests"]))
             check(key in ("approved", "particular") and type(d.get("value")) is bool)
+            check(b["guests"][i].get("revision", 0) == d.get("revision", 0),
+                  "Los datos cambiaron. Actualiza la reserva.", 409)
             b["guests"][i][key] = d["value"]
         else:
-            check(action in ("renew", "revoke"))
+            check(action in ("renew", "revoke", "extend", "correct"))
     result = {}
-    if action in ("create", "renew"):
+    if action in ("create", "renew", "extend", "correct"):
         check(date(b["end"]) > now, "Reserva finalizada.")
+        if action == "extend":
+            n = d.get("expected")
+            check(type(n) is int and b["expected"] < n <= 50, "Revisa el total de huéspedes.")
+            b["expected"] = n
+        if action == "correct":
+            i = d.get("index")
+            check(type(i) is int and 0 <= i < len(b["guests"]))
+            b["correction"] = i
+        else:
+            check(len(b["guests"]) < b["expected"], "El registro ya está completo.", 409)
+            b.pop("correction", None)
         result["code"] = secrets.token_urlsafe(18)
         b.update(hash=digest(result["code"]), active=True)
     elif action == "revoke":
-        b.update(hash="", active=False)
+        close_access(b)
     store.save(b)
     return dict(result, booking=public(b))

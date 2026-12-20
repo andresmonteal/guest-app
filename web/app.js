@@ -176,21 +176,30 @@ const labels={names:'Nombres',firstSurname:'Primer apellido',birthDate:'Fecha de
 function review(b,code){
   main.className=''
   const id=b.id, link=location.origin+'/#'+id
-  const active=b.active && Date.parse(b.end+'-05:00')>Date.now()
+  const valid=Date.parse(b.end+'-05:00')>Date.now()
+  const active=b.active && valid
+  const full=b.guests.length>=b.expected
+  const correction=Number.isInteger(b.correction)
+  const message=!valid?'Estadía finalizada':active?(correction?
+    'Corrección para el huésped '+(b.correction+1)+' · un solo envío':
+    'Registro abierto hasta completar el grupo o hasta la salida'):
+    full?'Registro completo · código desactivado':'Registro cerrado'
   const row=p=>[b.unit,dates(b),p.names,p.firstSurname||p.surnames,p.secondSurname,p.birthDate,p.type,p.number,p.email,p.phone,countryName(p.residenceCountry),p.residence,countryName(p.originCountry),p.origin,b.purpose,b.plate].filter(Boolean).join(' · ')
   main.innerHTML=`<div class=bar><button class=alt id=back>← Reservas</button><button class=alt id=refresh>Actualizar</button></div>
   <section><h1>${esc(b.unit)} · ${esc(b.reference)}</h1><p>${dates(b)}</p>
   <div class=bar><strong>${count(b)}</strong><b>${pending(b)} por ingresar en Vecindapp</b></div>
   <progress value="${b.guests.length}" max="${b.expected}"></progress>
   <p>Motivo · ${esc(b.purpose||'Sin enviar')} &nbsp; Placa · ${esc(b.plate||'—')}</p>
-  ${active?`<p>Enlace válido hasta la salida<br>${link}</p>${code?`<p>Código de un solo vistazo · <b id=secret>${code}</b><br>Guárdalo ahora y compártelo por separado.</p>`:''}`:'<p>Enlace inactivo</p>'}
+  ${active?`<p>${message}<br>${link}</p>${code?`<p>Código de un solo vistazo · <b id=secret>${code}</b><br>Guárdalo ahora y compártelo por separado.</p>`:''}`:`<p>${message}</p>`}
   <div class=bar>${active?'<button id=link>Copiar enlace</button>'+(code?'<button id=code>Copiar código</button>':'')+'<button class=danger id=revoke>Revocar</button>':''}
-  <button id=renew class=alt>Generar nuevo código</button></div></section>
+  ${valid&&!full?'<button id=renew class=alt>Nuevo código de registro</button>':''}
+  ${valid&&b.expected<50?'<button id=extend class=alt>Ampliar grupo</button>':''}</div></section>
   <h2>Turista / Huésped</h2>
   ${b.guests.map((p,i)=>`<article><div class=bar><h2>${esc([p.names,p.firstSurname||p.surnames,p.secondSurname].filter(Boolean).join(' '))}</h2><span class="tag ${p.approved?'ok':''}">${p.approved?'Aprobado':'Pendiente en Vecindapp'}</span></div>
   ${p.minor?'<div class=minor>'+minorNote+'</div>':''}
   ${p.surnames?'<p>Registro anterior sin fecha de nacimiento, países ni apellidos separados.</p>':''}
   <p>${esc(row(p))}</p><div class=bar><button>Copiar fila</button>
+  ${valid?'<button class="alt correct">Pedir corrección</button>':''}
   <label><input type=checkbox name=particular ${p.particular?'checked':''}> Particular existente</label>${help('particular','Particular')}
   <label><input type=checkbox name=approved ${p.approved?'checked':''}> Turista aprobado</label>${help('approved','Turista')}</div></article>`).join('')}
   ${Array.from({length:b.expected-b.guests.length},(_,i)=>`<div class=row><b>Huésped ${b.guests.length+i+1}</b> <span class="tag wait">Sin enviar</span><br><small>Faltan · ${Object.values(labels).join(', ')}</small></div>`).join('')}
@@ -202,10 +211,17 @@ function review(b,code){
     if(code) $('#code').onclick=()=>copy(code)
     $('#revoke').onclick=async()=>review((await api('revoke',{id})).booking)
   }
-  $('#renew').onclick=async()=>{
-    if(!confirm('¿Invalidar el código anterior?')) return
-    const r=await api('renew',{id})
+  async function issue(action,fields={}){
+    const r=await api(action,{id,...fields})
     review(r.booking,r.code)
+    window.scrollTo(0,0)
+  }
+  if($('#renew')) $('#renew').onclick=()=>{
+    if(confirm('Se invalidará el código anterior. El nuevo solo permite agregar huéspedes pendientes.'))return issue('renew')
+  }
+  if($('#extend')) $('#extend').onclick=()=>{
+    const total=prompt('Nuevo total de huéspedes, incluidos los ya registrados (máximo 50). Se reemplazará el código anterior.',String(b.expected+1))
+    if(total!==null)return issue('extend',{expected:Number(total)})
   }
   $('#delete').onclick=async()=>{
     if(confirm('¿Eliminar definitivamente la reserva y todos sus huéspedes?')){
@@ -214,10 +230,13 @@ function review(b,code){
   }
   document.querySelectorAll('article').forEach((el,index)=>{
     el.querySelector('button').onclick=()=>copy(row(b.guests[index]))
+    if(valid)el.querySelector('.correct').onclick=()=>{
+      if(confirm('¿Solicitar una corrección para '+el.querySelector('h2').textContent+'? El código anterior dejará de funcionar. Al recibir los datos nuevos, revisa de nuevo la autorización de turista.'))return issue('correct',{index})
+    }
     el.onchange=async({target})=>{
       const value=target.checked
       target.checked=!value
-      review((await api('status',{id,index,key:target.name,value})).booking)
+      review((await api('status',{id,index,key:target.name,value,revision:b.guests[index].revision||0})).booking)
     }
   })
 }
@@ -226,11 +245,17 @@ function guest(id){
   main.innerHTML=`<h1>Registro de huéspedes</h1><section><form>${fields([['code','Código enviado por tu anfitrión','password']])}<br><br><button type=submit>Continuar</button></form></section>`
   submit(async({code})=>{
     const auth={id,code}
-    const {expected,arrival,today,countries,purposes}=await api('open',auth)
+    const {expected,arrival,today,countries,purposes,correction}=await api('open',auth)
     main.innerHTML=`<h1>Datos de tu viaje</h1><p>Registra hasta ${expected} personas. Si ya enviaste datos, agrega solo a quienes faltan.</p>
     <form><section><h2>Sobre la estadía</h2><div class=grid>${selectField('purpose','Motivo del viaje',purposes)}${input('plate','Placa (opcional)')}</div>
     <small>El motivo y la placa se guardan con el primer envío.</small></section>
     <div id=people></div><div class=bar><button type=button class=alt id=add>＋ Agregar huésped</button><button type=submit>Enviar registro</button></div></form>`
+    if(correction){
+      $('main h1').textContent='Corrige tus datos'
+      $('main p').textContent='Completa de nuevo todos tus datos. El código permite un solo envío para la persona indicada por el anfitrión.'
+      $('main section').remove()
+      $('main [type=submit]').textContent='Enviar corrección'
+    }
     const people=$('#people')
     const initCountries=setupCountries($('form'),countries)
     const locations=['residenceCountry','residence','originCountry','origin']
@@ -307,7 +332,11 @@ function guest(id){
         return p
       })
       await api('submit',{...auth,guests,purpose:d.purpose,plate:d.plate})
-      main.innerHTML='<section><h1>Envío recibido</h1><p>Los documentos repetidos conservan sus datos anteriores. Para corregir datos, contacta a tu anfitrión.</p></section>'
+      if(correction){
+        main.innerHTML='<section><h1>Corrección recibida</h1><p>El código ya no está activo.</p></section>'
+        return
+      }
+      main.innerHTML='<section><h1>Envío recibido</h1><p>Al completar el grupo, el código se desactiva. Los documentos repetidos conservan sus datos anteriores. Para hacer cambios, pide un nuevo código a tu anfitrión.</p></section>'
     })
   })
 }
