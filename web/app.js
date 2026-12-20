@@ -277,13 +277,13 @@ function guest(id){
       const el=document.createElement('article')
       el.innerHTML=`<div class=bar><h2></h2><button type=button class="remove danger">Quitar</button></div>
       <div class=grid>
-      ${input('names','Nombres','text','required')}
-      ${input('birthDate','Fecha de nacimiento','date','required max="'+[today,arrival].sort()[0]+'"')}
-      <div class=minor role=status hidden>${minorNote}</div>
-      ${input('firstSurname','Primer apellido','text','required')}
-      ${input('secondSurname','Segundo apellido (opcional)')}
       ${selectField('type','Tipo de documento',['CC','CE','Pasaporte','TI','RC','PPT','Otro'])}
       ${input('number',labels.number,'text','required')}
+      ${input('names','Nombres','text','required')}
+      ${input('firstSurname','Primer apellido','text','required')}
+      ${input('secondSurname','Segundo apellido (opcional)')}
+      ${input('birthDate','Fecha de nacimiento','date','required max="'+[today,arrival].sort()[0]+'"')}
+      <div class=minor role=status hidden>${minorNote}</div>
       </div><h3>Contacto</h3><div class=grid>
       ${country('phoneCountry','País del teléfono')}
       ${input('phone','Teléfono','tel','required inputmode=tel autocomplete=tel-national')}
@@ -320,7 +320,7 @@ function guest(id){
       people.append(el)
       initCountries(el)
       update()
-      if(people.children.length>1)el.querySelector('[name=names]').focus()
+      if(people.children.length>1)el.querySelector('[name=type]').focus()
     }
     $('#add').onclick=add
     add()

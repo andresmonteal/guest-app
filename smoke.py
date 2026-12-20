@@ -2,6 +2,12 @@ import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
+def check_guest_order(article):
+    names = article.locator('input[name],select[name]').evaluate_all(
+        '(fields) => fields.slice(0, 6).map(field => field.name)')
+    assert names == ['type', 'number', 'names', 'firstSurname', 'secondSurname', 'birthDate']
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch()
     h = browser.new_page()
@@ -28,6 +34,7 @@ with sync_playwright() as pw:
         g.click('#add')
         for i in range(2):
             a=g.locator('article').nth(i)
+            check_guest_order(a)
             a.locator('[name=type]').select_option('Pasaporte')
             if i and not start:
                 a.locator('.same input').uncheck()
@@ -77,6 +84,7 @@ with sync_playwright() as pw:
     g.fill('[name=code]',correction)
     g.click('[type=submit]')
     expect(g.locator('h1')).to_have_text('Corrige tus datos')
+    check_guest_order(g.locator('article'))
     expect(g.locator('[name=names]')).to_have_value('')
     g.select_option('[name=type]', 'Pasaporte')
     for k,v in dict(names='Cambio',firstSurname='Ejemplo',birthDate='1990-01-01',number='00A0',
