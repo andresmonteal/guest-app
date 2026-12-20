@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
@@ -5,11 +6,11 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch()
     h = browser.new_page()
     h.set_default_timeout(3500)
-    h.goto("http://127.0.0.1:8080/")
+    h.goto("http://127.0.0.1:"+os.getenv("PORT","8080")+"/")
     h.fill('[name=key]', Path('.local-host').read_text())
-    h.click('button')
+    h.click('[type=submit]')
     h.click('#new')
-    for k,v in dict(unit='Demo 402',reference='TEST',expected='4',start='2035-04-01T15:00',end='2035-04-04T11:00').items():
+    for k,v in dict(unit='Demo 402',reference='TEST',expected='4',start='2035-04-01',end='2035-04-04').items():
         h.fill(f'[name={k}]',v)
     h.click('[type=submit]')
     code=h.inner_text('#secret')
@@ -20,22 +21,46 @@ with sync_playwright() as pw:
         g.goto(link)
         g.reload()
         g.fill('[name=code]',code)
-        g.click('button')
-        for k,v in dict(residence='Cali',origin='Bogotá',purpose='Turismo').items():
-            g.fill(f'[name={k}]',v)
+        g.click('[type=submit]')
+        g.select_option('[name=purpose]', 'Turismo y vacaciones')
+        g.click('[data-tip=purpose]')
+        expect(g.locator('.hint')).to_be_visible()
         g.click('#add')
         for i in range(2):
             a=g.locator('article').nth(i)
-            a.locator('select').select_option('Pasaporte')
-            for k,v in dict(names=f'Demo{start+i}',surnames='Ejemplo',number=f'00A{start+i}',email='test@example.org',phone='+573000000000',ownOrigin='Pereira' if i else '').items():
+            a.locator('[name=type]').select_option('Pasaporte')
+            if i and not start:
+                a.locator('.same input').uncheck()
+                expect(a.locator('[name=residence]')).to_have_value('Cali')
+                a.locator('[data-name=phoneCountry]').click()
+                g.fill('dialog input','espana')
+                g.click('.results button')
+                a.locator('[data-name=originCountry]').click()
+                g.fill('dialog input','España')
+                g.click('.results button')
+            for k,v in dict(names=f'Demo{start+i}',firstSurname='Ejemplo',secondSurname='Prueba' if i else '',
+                            birthDate='2017-04-02' if i else '2017-04-01',number=f'00A{start+i}',
+                            email='test@example.org',phone='612 345 678' if i else '+573000000000',
+                            residence='Cali',origin='Madrid' if i else 'Bogotá').items():
+                if start and i and k in ('residence','origin'):
+                    continue
+                if start and i and k=='phone':
+                    v='300 123 4567'
                 a.locator(f'[name={k}]').fill(v)
+            assert a.locator('.minor').is_visible()==bool(i)
         assert g.evaluate('document.documentElement.scrollWidth<=375')
         g.click('[type=submit]')
         expect(g.locator('h1')).to_have_text('Envío recibido')
         h.click('#refresh')
         expect(h.locator('main strong')).to_have_text(f'{count} de 4 huéspedes')
         expect(h.locator('article').first).to_contain_text('00A0')
-        expect(h.locator('article').nth(1)).to_contain_text('Pereira')
+        expect(h.locator('article').nth(1)).to_contain_text('España · Madrid')
+        expect(h.locator('article').nth(1)).to_contain_text('+34612345678')
+        expect(h.locator('article .minor')).to_have_count(count//2)
+        expect(h.locator('main')).to_contain_text('2035-04-01 15:00 → 2035-04-04 11:00')
+        if start:
+            expect(h.locator('article').last).to_contain_text('Colombia · Cali · Colombia · Bogotá')
+            expect(h.locator('article').last).to_contain_text('+573001234567')
         print(count,'of 4')
     h.locator('[name=particular]').first.click()
     expect(h.locator('article').first).to_contain_text('Pendiente en Vecindapp')

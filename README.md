@@ -1,16 +1,18 @@
 # Estadía · Armenia
 
-Standalone registration for one host team. No tracker integration, cloud resources, external scripts, document scans, CSV exports or Vecindapp automation.
+Standalone registration for one host team. No tracker integration, external scripts, document scans, CSV exports or Vecindapp automation.
 
 ## Local demo
 
-From the repository root, run `python3 local.py` and visit http://127.0.0.1:8080/. In another terminal use `cat .local-host` and enter the generated key. Keep it private. Local mode needs only Python 3.9+ and binds to loopback. Use synthetic data only. Local SQLite (guest.db) and the key are ignored by Git. Stop the server before removing .local-host to rotate it. Refreshing the host page requires signing in again.
+From the repository root, run `python3 -m venv .venv`, `.venv/bin/pip install -r api/requirements.txt`, then `.venv/bin/python local.py` and visit http://127.0.0.1:8080/. In another terminal use `cat .local-host` and enter the generated key. Keep it private. Local mode binds to loopback. Use synthetic data only. Local SQLite (guest.db) and the key are ignored by Git. Stop the server before removing .local-host to rotate it. Refreshing the host page requires signing in again.
 
-Choose **Nueva reserva**. Dates are Colombia wall time (UTC−5). Copy the link and save the separate code immediately. Share the code through a separate channel. The fragment is a random public booking identifier. Only the hashed code is stored. Access expires at checkout. **Revocar** disables access and **Generar nuevo código** rotates the code for the same URL. The local URL works on this computer only.
+Choose **Nueva reserva**. Pick dates only. Check-in is 15:00 and checkout is 11:00 in America/Bogota. Previously saved times are retained. Copy the link and save the separate code immediately. Share the code through a separate channel. The fragment is a random public booking identifier. Only the hashed code is stored. Access expires at checkout. **Revocar** disables access and **Generar nuevo código** rotates the code for the same URL. The local URL works on this computer only.
 
 The lead can add the whole group or return to add missing people. First submission sets purpose and plate. Document type plus uppercased number ignoring whitespace identifies a guest within one booking. Retries preserve the original record. No guest lookup or editing is available. Required fields block incomplete records. Blank slots show all missing fields. **Actualizar** reloads the host view.
 
-Copy each row manually into Turista / Huésped. Order is unit, window, names, surnames, document type, number, email, phone, residence, origin, purpose and optional plate. Only tick **Turista aprobado** after confirming approval. Particular is independent. To correct an erroneous submission in this MVP, delete and recreate the booking.
+Copy each row manually into Turista / Huésped. Order is unit, window, names, first surname, optional second surname, birth date, document type, number, email, international phone, residence country and city, departure country and city, purpose and optional plate. Only tick **Turista aprobado** after confirming approval. Particular is independent. To correct an erroneous submission in this MVP, delete and recreate the booking.
+
+Guests under 18 on arrival show a notice in both views. The app does not verify parental authorization or submit to SIRE. The trip purposes are descriptive choices, not official reporting codes.
 
 ## Deletion
 

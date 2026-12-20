@@ -18,8 +18,98 @@ async function api(action,data={}){
 }
 window.onunhandledrejection=e=>{e.preventDefault();note(e.reason.message)}
 window.onhashchange=()=>location.reload()
-function input(name,label,type='text',attrs=''){
-  return `<label>${label}<input name="${name}" type="${type}" maxlength="120" ${attrs}></label>`
+const tips={
+  key:'Clave de prueba que se guarda en .local-host.',
+  code:'Tu anfitrión te envió este código junto con las instrucciones de registro.',
+  unit:'Número o nombre del apartamento reservado.',
+  reference:'Código de confirmación que aparece en la reserva de Airbnb.',
+  start:'Primer día de acceso al apartamento, en hora de Bogotá.',
+  end:'Último día de la estadía. El enlace vence a la hora de salida.',
+  expected:'Incluye a todas las personas que se alojarán, también a los menores.',
+  purpose:'Selecciona el motivo principal de la estadía del grupo.',
+  plate:'Escribe la placa si vas a ingresar en vehículo.',
+  names:'Escribe todos los nombres tal como aparecen en el documento.',
+  firstSurname:'Escribe el primer apellido completo, incluso si es compuesto.',
+  secondSurname:'Si tu documento tiene un solo apellido, deja este campo vacío.',
+  birthDate:'Fecha de nacimiento que figura en el documento de identidad.',
+  type:'Elige el documento que presentarás al llegar.',
+  number:'Copia el número del documento, incluidas las letras y los ceros iniciales.',
+  email:'Correo de contacto del huésped. Para menores puedes usar el de su responsable.',
+  phoneCountry:'Elige el país del número de teléfono, aunque vivas en otro país.',
+  phone:'Escribe el número con su código de área. El indicativo del país ya está seleccionado.',
+  residenceCountry:'País donde vives habitualmente. Puede ser diferente a tu nacionalidad.',
+  residenceCountry:'País de residencia',originCountry:'País de origen',residence:'Ciudad donde vives habitualmente.',
+  originCountry:'País desde donde viajas a Armenia para esta estadía.',
+  origin:'Ciudad desde donde viajas a Armenia. No es tu lugar de nacimiento.',
+  particular:'Registra un permiso particular existente sin cambiar el estado de turista.',
+  approved:'Marca esta casilla solo cuando Vecindapp confirme la autorización de turista.'
+}
+let serial=0
+function help(name,title){
+  return `<button class=info type=button data-tip="${name}" aria-label="Ayuda sobre ${title}" aria-expanded=false>i</button>`
+}
+document.addEventListener('click',e=>{
+  const btn=e.target.closest('[data-tip]')
+  if(!btn)return
+  const expanded=btn.getAttribute('aria-expanded')==='true'
+  btn.setAttribute('aria-expanded',String(!expanded))
+  if(expanded)btn.nextElementSibling.remove()
+  else btn.insertAdjacentHTML('afterend',`<small class=hint role=status>${tips[btn.dataset.tip]}</small>`)
+})
+function control(name,title,render){
+  const id='field'+serial++
+  return `<div class=field><label for="${id}">${title}</label>${help(name,title)}${render(id)}</div>`
+}
+function input(name,title,type='text',attrs=''){
+  return control(name,title,id=>`<input id="${id}" name="${name}" type="${type}" maxlength="120" ${attrs}>`)
+}
+function selectField(name,title,options){
+  return control(name,title,id=>`<select required id="${id}" name="${name}"><option value="">Selecciona</option>${options.map(v=>`<option>${esc(v)}</option>`).join('')}</select>`)
+}
+const regions = new Intl.DisplayNames(['es-CO'],{type:'region'})
+const countryName = code => code ? regions.of(code) : ''
+const flag = code => Array.from(code,c=>String.fromCodePoint(c.charCodeAt(0)+127397)).join('')
+const minorNote='Menor de edad al ingreso. Debe venir con su padre, madre o representante legal, o presentar una autorización escrita de uno de ellos.'
+function country(name,title){
+  return control(name,title,id=>`<button type=button class=country id="${id}" aria-haspopup=dialog data-name="${name}"></button><input type=hidden name="${name}" value="CO">`)
+}
+function setupCountries(form,codes){
+  const countries=Object.keys(codes).sort((a,b)=>countryName(a).localeCompare(countryName(b),'es'))
+  const dialog=$('dialog')
+  const normalize=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+  const caption=(c,phone)=>flag(c)+' '+countryName(c)+(phone?' +'+codes[c]:'')
+  form.addEventListener('click',e=>{
+    const button=e.target.closest('.country')
+    if(!button)return
+    const phone=button.dataset.name==='phoneCountry'
+    const search=dialog.querySelector('input'), results=dialog.querySelector('.results')
+    search.value=''
+    search.oninput=()=>{
+      const query=normalize(search.value.trim())
+      results.replaceChildren()
+      for(const c of countries){
+        const title=caption(c,phone)
+        if(!normalize(title+' '+c).includes(query))continue
+        const choice=document.createElement('button')
+        choice.type='button'
+        choice.textContent=title
+        choice.onclick=()=>{
+          button.nextElementSibling.value=c
+          button.textContent=title
+          dialog.close()
+        }
+        results.append(choice)
+      }
+      if(!results.childElementCount)results.textContent='No encontramos ese país.'
+      results.scrollTop=0
+    }
+    search.oninput()
+    dialog.showModal()
+    search.focus()
+  })
+  return el=>el.querySelectorAll('.country').forEach(btn=>{
+    btn.textContent=caption(btn.nextElementSibling.value,btn.dataset.name==='phoneCountry')
+  })
 }
 const fields=rows=>rows.map(([n,l,t,a=''])=>input(n,l,t,'required '+a)).join('')
 function submit(fn){
@@ -66,21 +156,28 @@ async function list(){
 }
 function create(){
   main.className='narrow'
-  main.innerHTML=`<h1>Nueva reserva</h1><p>Hora de Bogotá (UTC−5)</p><section><form><div class=grid>${fields([
-    ['unit','Unidad'],['reference','Referencia Airbnb'],['start','Entrada','datetime-local'],['end','Salida','datetime-local'],['expected','Huéspedes','number','min=1 max=50']
+  main.innerHTML=`<h1>Nueva reserva</h1><p>Entrada a las 3 p. m. · Salida a las 11 a. m. (hora de Bogotá)</p><section><form><div class=grid>${fields([
+    ['unit','Unidad'],['reference','Referencia Airbnb'],['start','Entrada','date'],['end','Salida','date'],['expected','Huéspedes','number','min=1 max=50']
   ])}</div><div class=bar><button type=button class=alt>Cancelar</button><button type=submit>Crear reserva</button></div></form></section>`
+  $('[name=start]').onchange=e=>{
+    const end=$('[name=end]')
+    if(!e.target.value){end.removeAttribute('min');return}
+    const next=new Date(e.target.value+'T00:00:00Z')
+    next.setUTCDate(next.getUTCDate()+1)
+    end.min=next.toISOString().slice(0,10)
+  }
   $('.alt').onclick=list
   submit(async d=>{
     const r=await api('create',{...d,expected:Number(d.expected)})
     review(r.booking,r.code)
   })
 }
-const labels={names:'Nombres',surnames:'Apellidos',type:'Tipo de documento',number:'Número de documento',email:'Correo',phone:'Teléfono',residence:'Ciudad de residencia',origin:'Ciudad de origen'}
+const labels={names:'Nombres',firstSurname:'Primer apellido',birthDate:'Fecha de nacimiento',type:'Tipo de documento',number:'Número de documento',email:'Correo',phone:'Teléfono',residenceCountry:'País de residencia',originCountry:'País de origen',residence:'Ciudad de residencia',origin:'Ciudad de origen'}
 function review(b,code){
   main.className=''
   const id=b.id, link=location.origin+'/#'+id
   const active=b.active && Date.parse(b.end+'-05:00')>Date.now()
-  const row=p=>[b.unit,dates(b),...Object.keys(labels).map(k=>p[k]),b.purpose,b.plate].filter(Boolean).join(' · ')
+  const row=p=>[b.unit,dates(b),p.names,p.firstSurname||p.surnames,p.secondSurname,p.birthDate,p.type,p.number,p.email,p.phone,countryName(p.residenceCountry),p.residence,countryName(p.originCountry),p.origin,b.purpose,b.plate].filter(Boolean).join(' · ')
   main.innerHTML=`<div class=bar><button class=alt id=back>← Reservas</button><button class=alt id=refresh>Actualizar</button></div>
   <section><h1>${esc(b.unit)} · ${esc(b.reference)}</h1><p>${dates(b)}</p>
   <div class=bar><strong>${count(b)}</strong><b>${pending(b)} por ingresar en Vecindapp</b></div>
@@ -90,10 +187,12 @@ function review(b,code){
   <div class=bar>${active?'<button id=link>Copiar enlace</button>'+(code?'<button id=code>Copiar código</button>':'')+'<button class=danger id=revoke>Revocar</button>':''}
   <button id=renew class=alt>Generar nuevo código</button></div></section>
   <h2>Turista / Huésped</h2>
-  ${b.guests.map((p,i)=>`<article><div class=bar><h2>${esc(p.names+' '+p.surnames)}</h2><span class="tag ${p.approved?'ok':''}">${p.approved?'Aprobado':'Pendiente en Vecindapp'}</span></div>
+  ${b.guests.map((p,i)=>`<article><div class=bar><h2>${esc([p.names,p.firstSurname||p.surnames,p.secondSurname].filter(Boolean).join(' '))}</h2><span class="tag ${p.approved?'ok':''}">${p.approved?'Aprobado':'Pendiente en Vecindapp'}</span></div>
+  ${p.minor?'<div class=minor>'+minorNote+'</div>':''}
+  ${p.surnames?'<p>Registro anterior sin fecha de nacimiento, países ni apellidos separados.</p>':''}
   <p>${esc(row(p))}</p><div class=bar><button>Copiar fila</button>
-  <label><input type=checkbox name=particular ${p.particular?'checked':''}> Particular existente</label>
-  <label><input type=checkbox name=approved ${p.approved?'checked':''}> Turista aprobado</label></div></article>`).join('')}
+  <label><input type=checkbox name=particular ${p.particular?'checked':''}> Particular existente</label>${help('particular','Particular')}
+  <label><input type=checkbox name=approved ${p.approved?'checked':''}> Turista aprobado</label>${help('approved','Turista')}</div></article>`).join('')}
   ${Array.from({length:b.expected-b.guests.length},(_,i)=>`<div class=row><b>Huésped ${b.guests.length+i+1}</b> <span class="tag wait">Sin enviar</span><br><small>Faltan · ${Object.values(labels).join(', ')}</small></div>`).join('')}
   <button class=danger id=delete>Eliminar reserva</button>`
   $('#back').onclick=list
@@ -127,37 +226,85 @@ function guest(id){
   main.innerHTML=`<h1>Registro de huéspedes</h1><section><form>${fields([['code','Código enviado por tu anfitrión','password']])}<br><br><button type=submit>Continuar</button></form></section>`
   submit(async({code})=>{
     const auth={id,code}
-    const {expected}=await api('open',auth)
-    main.innerHTML=`<h1>Datos de tu viaje</h1><p>Registra hasta ${expected} personas. Si ya enviaste una parte del grupo, agrega solo a quienes faltan. Se conservan el motivo y la placa del primer envío.</p>
-    <form><section><div class=grid>${fields([['purpose','Motivo del viaje']])}${input('plate','Placa (opcional)')}</div>
-    <h2>Ciudades compartidas</h2><p>Puedes cambiarlas para cada persona.</p>
-    <div class=grid>${fields([['residence',labels.residence],['origin',labels.origin]])}</div></section>
+    const {expected,arrival,today,countries,purposes}=await api('open',auth)
+    main.innerHTML=`<h1>Datos de tu viaje</h1><p>Registra hasta ${expected} personas. Si ya enviaste datos, agrega solo a quienes faltan.</p>
+    <form><section><h2>Sobre la estadía</h2><div class=grid>${selectField('purpose','Motivo del viaje',purposes)}${input('plate','Placa (opcional)')}</div>
+    <small>El motivo y la placa se guardan con el primer envío.</small></section>
     <div id=people></div><div class=bar><button type=button class=alt id=add>＋ Agregar huésped</button><button type=submit>Enviar registro</button></div></form>`
     const people=$('#people')
+    const initCountries=setupCountries($('form'),countries)
+    const locations=['residenceCountry','residence','originCountry','origin']
+    function read(el){
+      return Object.fromEntries(Array.from(el.querySelectorAll('[name]'),x=>[x.name,x.value.trim()]))
+    }
     function update(){
-      $('#add').disabled=people.children.length>=expected
+      $('#add').hidden=people.children.length>=expected
       Array.from(people.children).forEach((el,i)=>{
         el.querySelector('h2').textContent='Huésped '+(i+1)
-        el.querySelector('button').hidden=people.children.length===1
+        el.querySelector('.remove').hidden=people.children.length===1
+        el.querySelector('.same').hidden=i===0
+        const same=i>0 && el.querySelector('.same input').checked
+        const place=el.querySelector('fieldset')
+        place.hidden=place.disabled=same
       })
     }
     function add(){
       const el=document.createElement('article')
-      el.innerHTML=`<div class=bar><h2></h2><button type=button class=danger>Quitar</button></div><div class=grid>
-      ${fields([['names','Nombres'],['surnames','Apellidos']])}
-      <label>Tipo de documento<select name=type>${['CC','CE','Pasaporte','TI','RC','PPT','Otro'].map(t=>`<option>${t}</option>`).join('')}</select></label>
-      ${fields([['number',labels.number],['email','Correo electrónico','email'],['phone','Teléfono con indicativo','tel','placeholder="+573001234567" pattern="[+][1-9][0-9]{6,14}"']])}
-      ${input('ownResidence','Residencia (si cambia)','text','placeholder="Usar ciudad compartida"')}
-      ${input('ownOrigin','Origen (si cambia)','text','placeholder="Usar ciudad compartida"')}</div>`
-      el.querySelector('button').onclick=()=>{el.remove();update()}
-      people.append(el);update()
+      el.innerHTML=`<div class=bar><h2></h2><button type=button class="remove danger">Quitar</button></div>
+      <div class=grid>
+      ${input('names','Nombres','text','required')}
+      ${input('birthDate','Fecha de nacimiento','date','required max="'+[today,arrival].sort()[0]+'"')}
+      <div class=minor role=status hidden>${minorNote}</div>
+      ${input('firstSurname','Primer apellido','text','required')}
+      ${input('secondSurname','Segundo apellido (opcional)')}
+      ${selectField('type','Tipo de documento',['CC','CE','Pasaporte','TI','RC','PPT','Otro'])}
+      ${input('number',labels.number,'text','required')}
+      </div><h3>Contacto</h3><div class=grid>
+      ${country('phoneCountry','País del teléfono')}
+      ${input('phone','Teléfono','tel','required inputmode=tel autocomplete=tel-national')}
+      ${input('email','Correo electrónico','email','required')}
+      </div><h3>Residencia y origen del viaje</h3>
+      <label class=same><input type=checkbox checked> Usar los mismos países y ciudades del huésped 1</label>
+      <fieldset><div class=grid>
+      ${country('residenceCountry','País de residencia')}
+      ${input('residence','Ciudad de residencia','text','required')}
+      ${country('originCountry','País de origen')}
+      ${input('origin','Ciudad de origen','text','required')}
+      </div></fieldset>`
+      const birth=el.querySelector('[name=birthDate]')
+      birth.oninput=()=>{
+        const dob=birth.value
+        const age=Number(arrival.slice(0,4))-Number(dob.slice(0,4))-Number(arrival.slice(5)<dob.slice(5))
+        el.querySelector('.minor').hidden=!dob||!birth.validity.valid||age>=18
+      }
+      function copyLocations(target){
+        const first=read(people.firstElementChild)
+        for(const k of locations)target.querySelector('[name='+k+']').value=first[k]
+        initCountries(target)
+      }
+      el.querySelector('.same input').onchange=e=>{
+        if(!e.target.checked)copyLocations(el)
+        update()
+      }
+      el.querySelector('.remove').onclick=()=>{
+        const next=el.nextElementSibling
+        if(el===people.firstElementChild && next?.querySelector('.same input').checked)copyLocations(next)
+        el.remove()
+        update()
+      }
+      people.append(el)
+      initCountries(el)
+      update()
+      if(people.children.length>1)el.querySelector('[name=names]').focus()
     }
     $('#add').onclick=add
     add()
     submit(async d=>{
+      const first=read(people.firstElementChild)
       const guests=Array.from(people.children,el=>{
-        const p=Object.fromEntries(Array.from(el.querySelectorAll('input,select'),x=>[x.name,x.value]))
-        return {...p,residence:p.ownResidence||d.residence,origin:p.ownOrigin||d.origin}
+        const p=read(el)
+        if(el.querySelector('fieldset').disabled)for(const k of locations)p[k]=first[k]
+        return p
       })
       await api('submit',{...auth,guests,purpose:d.purpose,plate:d.plate})
       main.innerHTML='<section><h1>Envío recibido</h1><p>Los documentos repetidos conservan sus datos anteriores. Para corregir datos, contacta a tu anfitrión.</p></section>'

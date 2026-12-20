@@ -1,10 +1,15 @@
 import hashlib
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+import phonenumbers as phones
+from datetime import date as calendar_date, datetime, timedelta, timezone
 
 BOGOTA = timezone(timedelta(hours=-5))
-FIELDS = "names surnames type number email phone residence origin".split()
+FIELDS = "names firstSurname birthDate type number email phone phoneCountry residenceCountry residence originCountry origin".split()
+PURPOSES = ["Turismo y vacaciones", "Trabajo o negocios", "Visita a familiares o amigos",
+            "Estudios", "Salud", "Eventos o congresos", "Tránsito", "Otro"]
+COUNTRIES = {region: phones.country_code_for_region(region) for region in phones.SUPPORTED_REGIONS}
+CHECK_IN, CHECK_OUT = "15:00", "11:00"
 
 
 class Problem(Exception):
@@ -29,12 +34,27 @@ def date(value):
     return datetime.fromisoformat(value).replace(tzinfo=BOGOTA)
 
 
-def person(row):
+def person(row, arrival):
     check(isinstance(row, dict))
     p = {k: field(row, k) for k in FIELDS}
+    p["secondSurname"] = field(row, "secondSurname", True)
+    for key in ("residenceCountry", "originCountry", "phoneCountry"):
+        check(p[key] in COUNTRIES, "Selecciona un país de la lista.")
+    check(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", p["birthDate"]), "Revisa la fecha de nacimiento.")
+    birth = calendar_date.fromisoformat(p["birthDate"])
+    check(birth <= min(arrival, datetime.now(BOGOTA).date()), "Revisa la fecha de nacimiento.")
+    age = arrival.year - birth.year - ((arrival.month, arrival.day) < (birth.month, birth.day))
+    p["minor"] = age < 18
     check(p["type"] in ["CC", "CE", "Pasaporte", "TI", "RC", "PPT", "Otro"])
     check(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", p["email"]), "Correo inválido.")
-    check(re.fullmatch(r"\+[1-9]\d{6,14}", p["phone"]), "Incluye el indicativo, sin espacios.")
+    message = "Revisa el país y el número de teléfono."
+    check(re.fullmatch(r"[+]?[0-9 ().-]+", p["phone"]), message)
+    try:
+        number = phones.parse(p["phone"], p["phoneCountry"])
+    except phones.NumberParseException:
+        raise Problem(400, message)
+    check(number.country_code == COUNTRIES[p["phoneCountry"]] and phones.is_possible_number(number), message)
+    p["phone"] = phones.format_number(number, phones.PhoneNumberFormat.E164)
     return p
 
 
@@ -71,6 +91,10 @@ def execute(store, d, host):
         return sorted(map(public, store.all()), key=lambda b: b["start"])
     if action == "create":
         b = {k: field(d, k) for k in ("unit", "reference", "start", "end")}
+        if len(b["start"]) == len(b["end"]) == 10:
+            check(b["start"] < b["end"], "La salida debe ser posterior a la entrada.")
+            b["start"] += "T" + CHECK_IN
+            b["end"] += "T" + CHECK_OUT
         check(date(b["start"]) < date(b["end"]) and now < date(b["end"]), "Revisa las fechas.")
         n = d.get("expected")
         check(type(n) is int and 1 <= n <= 50)
@@ -84,13 +108,15 @@ def execute(store, d, host):
                   secrets.compare_digest(b["hash"], digest(field(d, "code", True))),
                   "Código incorrecto o enlace inactivo.", 403)
             if action == "open":
-                return dict(expected=b["expected"])
+                return dict(expected=b["expected"], arrival=b["start"][:10],
+                            today=now.date().isoformat(), countries=COUNTRIES, purposes=PURPOSES)
             rows = d.get("guests")
             check(isinstance(rows, list) and 1 <= len(rows) <= b["expected"])
             purpose, plate = field(d, "purpose"), field(d, "plate", True)
+            check(purpose in PURPOSES, "Selecciona el motivo del viaje.")
             seen = {identity(p) for p in b["guests"]}
             for row in rows:
-                p = person(row)
+                p = person(row, date(b["start"]).date())
                 if identity(p) not in seen:
                     seen.add(identity(p))
                     b["guests"].append(dict(p, approved=False, particular=False))

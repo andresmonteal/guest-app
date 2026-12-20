@@ -33,6 +33,27 @@ class Tests(unittest.TestCase):
         self.assertNotIn("hash", r["booking"])
         return dict(id=r["booking"]["id"], code=r["code"])
 
+    def test_date_only_and_guest_validation(self):
+        booking = dict(unit="Demo", reference="TEST", expected=2, start="2035-04-01")
+        self.host("create", status=400, end=booking["start"], **booking)
+        result = self.host("create", end="2035-04-04", **booking)
+        b = result["booking"]
+        self.assertEqual((b["start"], b["end"]), ("2035-04-01T15:00", "2035-04-04T11:00"))
+        auth = dict(id=b["id"], code=result["code"])
+        guest = dict(names="Demo", firstSurname="Test", type="Pasaporte", number="0AX",
+                     email="demo@example.org", phoneCountry="ES", phone="612 345 678",
+                     birthDate="2017-04-01", residenceCountry="ES", residence="Madrid",
+                     originCountry="CO", origin="Cali")
+        for change in [dict(birthDate="2999-10-01"), dict(phone="+573001234567"),
+                       dict(originCountry="XX"), dict(firstSurname="")]:
+            self.request("submit", 400, **auth, guests=[dict(guest, **change)], purpose="Otro")
+        self.request("submit", 400, **auth, guests=[guest], purpose="unknown")
+        self.request("submit", **auth, guests=[guest, dict(guest, number="0AY", birthDate="2017-04-02")],
+                     purpose="Otro")
+        people = store.get(b["id"])["guests"]
+        self.assertEqual([p["minor"] for p in people], [False, True])
+        self.assertEqual(people[0]["phone"], "+34612345678")
+
     def test_roles(self):
         for action in ["list","create","delete","renew","status","revoke"]:
             self.request(action, 403)
@@ -41,11 +62,11 @@ class Tests(unittest.TestCase):
     def test_isolation_and_deletion(self):
         a, b = self.create(), self.create()
         self.request("open", 403, id=b["id"], code=a["code"])
-        p = dict(names="Demo", surnames="Example", type="Pasaporte", number="00XY",
+        p = dict(names="Demo", firstSurname="Example", birthDate="2000-01-01", phoneCountry="CO", residenceCountry="CO", originCountry="CO", type="Pasaporte", number="00XY",
                  phone="+573000000000", email="a@example.org", residence="Cali", origin="Pereira")
-        self.request("submit", 400, **a, guests=[dict(p, number=123)], purpose="Viaje")
-        self.assertEqual(self.request("submit", **a, guests=[p], purpose="Viaje"), {"ok":True})
-        self.assertEqual(self.request("open", **a), {"expected":4})
+        self.request("submit", 400, **a, guests=[dict(p, number=123)], purpose="Turismo y vacaciones")
+        self.assertEqual(self.request("submit", **a, guests=[p], purpose="Turismo y vacaciones"), {"ok":True})
+        self.assertEqual(set(self.request("open", **a)), {"expected","arrival","today","countries","purposes"})
         self.host("delete", **a)
         self.assertIsNone(store.get(a["id"]))
         self.request("open", 403, **a)

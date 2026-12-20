@@ -5,15 +5,16 @@ import sys
 from pathlib import Path
 
 import azure.functions as func
+
+packages = str(Path(__file__).parent / ".python_packages/lib/site-packages")
+if packages not in sys.path:
+    sys.path.insert(0, packages)
 from core import handle
 
 
 def storage():
     if not os.getenv("FIRESTORE_SERVICE_ACCOUNT_JSON"):
         raise RuntimeError("CONFIG")
-    packages = str(Path(__file__).parent / ".python_packages/lib/site-packages")
-    if packages not in sys.path:
-        sys.path.insert(0, packages)
     try:
         from firestore_store import storage as get_store
     except ImportError:
