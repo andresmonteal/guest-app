@@ -118,10 +118,43 @@ guest_limit = GuestLimit()
 def close_access(b):
     b.update(active=False, hash="")
     b.pop("correction", None)
+    b.pop("groupEdit", None)
+
+
+def editable(p):
+    return {k: p[k] for k in FIELDS + ["secondSurname", "surnames"] if k in p}
+
+
+def group_save(b, d, rows):
+    previous = b["guests"]
+    check(len(rows) >= len(previous), "No puedes eliminar huéspedes.")
+    purpose, plate = field(d, "purpose"), field(d, "plate", True)
+    check(purpose in PURPOSES or purpose == b["purpose"], "Selecciona el motivo del viaje.")
+    updated = []
+    seen = set()
+    for i, row in enumerate(rows):
+        old = previous[i] if i < len(previous) else None
+        if old and row == editable(old):
+            p = old
+        else:
+            p = person(row, date(b["start"]).date())
+            if old and editable(p) == editable(old):
+                p = old
+            else:
+                p.update(approved=False, particular=bool(old and old["particular"] and identity(old) == identity(p)),
+                         revision=old.get("revision", 0) + 1 if old else 0)
+        check(identity(p) not in seen, "Hay documentos repetidos. Revisa el grupo.")
+        seen.add(identity(p))
+        updated.append(p)
+    b.update(guests=updated, expected=max(b["expected"], len(updated)), purpose=purpose, plate=plate)
+    close_access(b)
 
 
 def public(b):
-    if len(b["guests"]) >= b["expected"] and "correction" not in b:
+    if "groupEdit" in b:
+        if datetime.fromisoformat(b["groupEdit"]["until"]) <= datetime.now(BOGOTA):
+            close_access(b)
+    elif len(b["guests"]) >= b["expected"] and "correction" not in b:
         close_access(b)
     return {k: v for k, v in b.items() if not k.startswith("_") and k != "hash"}
 
@@ -168,13 +201,25 @@ def execute(store, d, host):
                   date(b["end"]) > now and secrets.compare_digest(b["hash"], key), DENIED, 403)
             target = b.get("correction")
             correcting = target is not None
-            check(correcting or len(b["guests"]) < b["expected"], DENIED, 403)
-            limit = 1 if correcting else b["expected"]
+            group = b.get("groupEdit")
+            if group:
+                check(datetime.fromisoformat(group["until"]) > now, DENIED, 403)
+            check(group or correcting or len(b["guests"]) < b["expected"], DENIED, 403)
+            limit = group["limit"] if group else (1 if correcting else b["expected"])
             if action == "open":
-                return dict(expected=limit, correction=correcting, arrival=b["start"][:10],
+                form = dict(expected=limit, correction=correcting, arrival=b["start"][:10],
                             today=now.date().isoformat(), countries=COUNTRIES, purposes=PURPOSES)
+                if group:
+                    form["edit"] = dict(guests=[editable(p) for p in b["guests"]],
+                                        purpose=b["purpose"], plate=b["plate"], until=group["until"])
+                return form
             rows = d.get("guests")
             check(isinstance(rows, list) and 1 <= len(rows) <= limit)
+            if group:
+                check(d.get("groupEdit") is True, "Abre el formulario de corrección nuevamente.")
+                group_save(b, d, rows)
+                store.save(b)
+                return dict(ok=True)
             guests = list(b["guests"])
             seen = {identity(p) for i, p in enumerate(guests) if i != target}
             for row in rows:
@@ -216,15 +261,24 @@ def execute(store, d, host):
                   "Los datos cambiaron. Actualiza la reserva.", 409)
             b["guests"][i][key] = d["value"]
         else:
-            check(action in ("renew", "revoke", "extend", "correct"))
+            check(action in ("renew", "revoke", "extend", "correct", "group"))
     result = {}
-    if action in ("create", "renew", "extend", "correct"):
+    if action in ("create", "renew", "extend", "correct", "group"):
         check(date(b["end"]) > now, "Reserva finalizada.")
         if action == "extend":
             n = d.get("expected")
             check(type(n) is int and b["expected"] < n <= 50, "Revisa el total de huéspedes.")
             b["expected"] = n
-        if action == "correct":
+        b.pop("groupEdit", None)
+        if action == "group":
+            limit = d.get("limit")
+            check(b["guests"] and type(limit) is int and b["expected"] <= limit <= 50,
+                  "Revisa el máximo de huéspedes.")
+            check(d.get("confirmDisclosure") is True, "Confirma el acceso del titular.")
+            until = min(now + timedelta(minutes=30), date(b["end"]))
+            b.pop("correction", None)
+            b["groupEdit"] = dict(limit=limit, until=until.isoformat(timespec="seconds"))
+        elif action == "correct":
             i = d.get("index")
             check(type(i) is int and 0 <= i < len(b["guests"]))
             b["correction"] = i

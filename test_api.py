@@ -126,6 +126,65 @@ class Tests(unittest.TestCase):
         self.assertFalse(store.get(ident)["active"])
         self.request("open",403,id=ident,code=extra["code"])
 
+    def test_group_edit(self):
+        a = self.create()
+        ident = a["id"]
+        p = dict(names="Test", firstSurname="Example", birthDate="2000-01-01", phoneCountry="CO",
+                 residenceCountry="CO", originCountry="CO", type="Pasaporte", number="00XY",
+                 phone="+573000000000", email="a@example.org", residence="Cali", origin="Pereira")
+        self.request("submit", **a, guests=[p,dict(p,number="02")], purpose="Otro")
+        self.host("status", id=ident, index=0, key="approved", value=True)
+        self.host("status", id=ident, index=1, key="approved", value=True)
+        self.assertNotIn("edit", self.request("open", **a, groupEdit=True))
+        self.request("group",403,id=ident,limit=4,confirmDisclosure=True)
+        self.host("group",status=400,id=ident,limit=4)
+        grant = self.host("group",id=ident,limit=4,confirmDisclosure=True)
+        key = grant["code"]
+        self.request("open",403,**a)
+        self.request("open",403,id=self.create()["id"],code=key)
+        form = self.request("open",code=key)["edit"]
+        rows = form.pop("guests")
+        self.assertEqual(len(rows),2)
+        self.assertNotIn("approved",rows[0])
+        self.assertNotIn("particular",rows[0])
+        args = dict(groupEdit=True,code=key,purpose="Salud",plate="ABC123")
+        for invalid in [rows[:1],rows*3,[rows[0],rows[0]]]:
+            self.request("submit",400,guests=invalid,**args)
+        rows[1]["names"]="Edited"
+        rows.append(dict(p,number="03",approved=True))
+        self.request("submit",guests=rows,**args)
+        self.request("open",403,code=key)
+        self.request("submit",403,guests=rows,**args)
+        b = store.get(ident)
+        self.assertEqual([p["approved"] for p in b["guests"]],[True,False,False])
+        self.assertEqual(b["expected"],4)
+        self.assertEqual(b["plate"],"ABC123")
+        self.assertFalse(b["active"])
+
+    def test_group_expiry_and_scope(self):
+        a=self.create()
+        ident=a["id"]
+        legacy=dict(names="Test", surnames="Example", type="CC", number="07", approved=True, particular=True)
+        store.save(dict(store.get(ident),expected=1,guests=[legacy],purpose="Turismo"))
+        grant=dict(id=ident,limit=2,confirmDisclosure=True)
+        code=self.host("group",**grant)["code"]
+        b=store.get(ident)
+        b["groupEdit"]["until"]="2020-01-01T10:00:00-05:00"
+        store.save(b)
+        self.request("open",403,code=code)
+        self.request("submit",403,code=code)
+        code=self.host("group",**grant)["code"]
+        self.host("revoke",id=ident)
+        self.request("open",403,code=code)
+        code=self.host("group",**grant)["code"]
+        single=self.host("correct",id=ident,index=0)["code"]
+        self.request("open",403,code=code)
+        self.assertNotIn("edit", self.request("open",code=single))
+        code=self.host("group",**grant)["code"]
+        edit=self.request("open",code=code)["edit"]
+        self.request("submit",code=code,groupEdit=True,**edit)
+        self.assertEqual(store.get(ident)["guests"],[legacy])
+
     def test_roles(self):
         for action in ["list","create","delete","renew","extend","correct","status","revoke"]:
             self.request(action, 403)

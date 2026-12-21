@@ -180,7 +180,9 @@ function review(b,code){
   const active=b.active && valid
   const full=b.guests.length>=b.expected
   const correction=Number.isInteger(b.correction)
-  const message=!valid?'Estadía finalizada':active?(correction?
+  const group=b.groupEdit
+  const expires=group?.until.slice(11,16)
+  const message=active&&group?'Corrección de reserva · hasta las '+expires+' (Bogotá) · máximo '+group.limit+' huéspedes':!valid?'Estadía finalizada':active?(correction?
     'Corrección para el huésped '+(b.correction+1)+' · un solo envío':
     'Registro abierto hasta completar el grupo o hasta la salida'):
     full?'Registro completo · código desactivado':'Registro cerrado'
@@ -193,7 +195,9 @@ function review(b,code){
   ${active?`<p>${message}<br>${link}</p>${code?`<p>Código de acceso · <b id=secret>${code}</b><br>Copia el código ahora. Solo se muestra una vez.</p>`:''}`:`<p>${message}</p>`}
   <div class=bar>${active?'<button id=link>Copiar enlace</button>'+(code?'<button id=code class=alt>Copiar código</button><button id=message>Copiar mensaje</button>':'')+'<button class=danger id=revoke>Revocar</button>':''}
   ${valid&&!full?'<button id=renew class=alt>Nuevo código de registro</button>':''}
-  ${valid&&b.expected<50?'<button id=extend class=alt>Ampliar grupo</button>':''}</div></section>
+  ${valid&&b.expected<50?'<button id=extend class=alt>Ampliar grupo</button>':''}
+  ${valid&&b.guests.length?'<button id=groupEdit>Corregir reserva</button>':''}</div>
+  ${active&&group?'<small>Comparte este código solo con el titular verificado de la reserva.</small>':''}</section>
   <h2>Turista / Huésped</h2>
   ${b.guests.map((p,i)=>`<article><div class=bar><h2>${esc([p.names,p.firstSurname||p.surnames,p.secondSurname].filter(Boolean).join(' '))}</h2><span class="tag ${p.approved?'ok':''}">${p.approved?'Aprobado':'Pendiente en Vecindapp'}</span></div>
   ${p.minor?'<div class=minor>'+minorNote+'</div>':''}
@@ -211,7 +215,9 @@ function review(b,code){
     if(code){
       $('#code').onclick=()=>copy(code)
       $('#message').onclick=()=>{
-        const instructions=correction
+        const instructions=group
+          ? `Revisa los datos de tu grupo y guarda los cambios en un solo envío. Puedes registrar hasta ${group.limit} personas en total. Este código privado vence a las ${expires} (hora de Bogotá).`
+          : correction
           ? 'Usa este código una sola vez para corregir tus datos. Completa de nuevo el formulario con la información correcta.'
           : 'Antes de llegar a Armenia, registra a todas las personas que se hospedarán contigo. Si ya registraste a alguien, agrega solo a quienes faltan.'
         copy(`¡Hola! 👋\n\n${instructions}\n\n${link}\nCódigo de acceso: ${code}\n\nPor favor, no compartas este código. ¡Gracias!`)
@@ -223,6 +229,27 @@ function review(b,code){
     const r=await api(action,{id,...fields})
     review(r.booking,r.code)
     window.scrollTo(0,0)
+  }
+  if($('#groupEdit')) $('#groupEdit').onclick=()=>{
+    const modal=document.createElement('dialog')
+    modal.setAttribute('aria-labelledby','editTitle')
+    modal.innerHTML=`<form><h2 id=editTitle>Corregir reserva</h2>
+      <p>Quien tenga el código podrá ver y editar datos personales de todo el grupo, incluidos documentos y fechas de nacimiento.</p>
+      <label>Máximo de huéspedes en total<input type=number name=limit min="${b.expected}" max=50 required value="${b.expected}"></label>
+      <p>Para permitir una persona más, aumenta el máximo. Solo cambia el total si se registra.</p>
+      <p>El código anterior quedará inactivo. El nuevo permite un envío y vence en 30 minutos o a la salida.</p>
+      <label class=same><input type=checkbox required> Verifiqué al titular y autorizo el acceso a los datos del grupo.</label>
+      <div class=bar><button type=button class=alt>Cancelar</button><button type=submit>Generar código</button></div></form>`
+    document.body.append(modal)
+    modal.onclose=()=>modal.remove()
+    modal.querySelector('.alt').onclick=()=>modal.close()
+    modal.querySelector('form').onsubmit=async e=>{
+      e.preventDefault()
+      const limit=Number(e.target.elements.limit.value)
+      modal.close()
+      await issue('group',{limit,confirmDisclosure:true})
+    }
+    modal.showModal()
   }
   if($('#renew')) $('#renew').onclick=()=>{
     if(confirm('Se invalidará el código anterior. El nuevo solo permite agregar huéspedes pendientes.'))return issue('renew')
@@ -257,7 +284,7 @@ function guest(){
     </form></section>`
   submit(async({code})=>{
     const auth={code}
-    const {expected,arrival,today,countries,purposes,correction}=await api('open',auth)
+    const {expected,arrival,today,countries,purposes,correction,edit}=await api('open',auth)
     main.innerHTML=`<h1>Datos de tu viaje</h1><p>Registra hasta ${expected} personas. Si ya enviaste datos, agrega solo a quienes faltan.</p>
     <form method=post><section><h2>Sobre la estadía</h2><div class=grid>${selectField('purpose','Motivo del viaje',purposes)}${input('plate','Placa (opcional)')}</div>
     <small>El motivo y la placa se guardan con el primer envío.</small></section>
@@ -267,6 +294,30 @@ function guest(){
       $('main p').textContent='Completa de nuevo todos tus datos. El código permite un solo envío para la persona indicada por el anfitrión.'
       $('main section').remove()
       $('main [type=submit]').textContent='Enviar corrección'
+    }
+    let expiryTimer
+    if(edit){
+      $('main h1').textContent='Corrige tu reserva'
+      $('main p').textContent='Revisa los datos del grupo. Puedes registrar hasta '+expected+' personas en total.'
+      $('main small').textContent='Guarda todos los cambios en un solo envío antes de las '+edit.until.slice(11,16)+' (hora de Bogotá).'
+      const purpose=$('[name=purpose]')
+      if(!purposes.includes(edit.purpose))purpose.add(new Option(edit.purpose,edit.purpose))
+      purpose.value=edit.purpose
+      $('[name=plate]').value=edit.plate
+      $('main [type=submit]').textContent='Guardar cambios'
+      const clear=()=>{
+        $('dialog').close()
+        main.replaceChildren()
+        location.replace('/booking')
+      }
+      expiryTimer=setTimeout(clear,Math.max(0,Date.parse(edit.until)-Date.now()))
+      window.addEventListener('pageshow',e=>{if(e.persisted)clear()})
+      const cancel=document.createElement('button')
+      cancel.type='button'
+      cancel.className='alt'
+      cancel.textContent='Salir sin guardar'
+      cancel.onclick=clear
+      $('main form').append(cancel)
     }
     const people=$('#people')
     const initCountries=setupCountries($('form'),countries)
@@ -278,14 +329,14 @@ function guest(){
       $('#add').hidden=people.children.length>=expected
       Array.from(people.children).forEach((el,i)=>{
         el.querySelector('h2').textContent='Huésped '+(i+1)
-        el.querySelector('.remove').hidden=people.children.length===1
-        el.querySelector('.same').hidden=i===0
-        const same=i>0 && el.querySelector('.same input').checked
-        const place=el.querySelector('fieldset')
+        el.querySelector('.remove').hidden=people.children.length===1||i<(edit?.guests.length||0)
+        el.querySelector('.same:not(.legacy-toggle)').hidden=i===0
+        const same=i>0 && el.querySelector('.same:not(.legacy-toggle) input').checked
+        const place=el.querySelector('.places')
         place.hidden=place.disabled=same
       })
     }
-    function add(){
+    function add(saved){
       const el=document.createElement('article')
       el.innerHTML=`<div class=bar><h2></h2><button type=button class="remove danger">Quitar</button></div>
       <div class=grid>
@@ -302,7 +353,7 @@ function guest(){
       ${input('email','Correo electrónico','email','required')}
       </div><h3>Residencia y origen del viaje</h3>
       <label class=same><input type=checkbox checked> Usar los mismos países y ciudades del huésped 1</label>
-      <fieldset><div class=grid>
+      <fieldset class=places><div class=grid>
       ${country('residenceCountry','País de residencia')}
       ${input('residence','Ciudad de residencia','text','required')}
       ${country('originCountry','País de origen')}
@@ -329,21 +380,57 @@ function guest(){
         el.remove()
         update()
       }
+      if(!saved && edit?.guests[0]?.surnames)el.querySelector('.same:not(.legacy-toggle) input').checked=false
+      if(saved){
+        el.querySelector('.same:not(.legacy-toggle) input').checked=false
+        el.querySelectorAll('[name]').forEach(x=>{
+          if(Object.hasOwn(saved,x.name))x.value=saved[x.name]
+        })
+        birth.oninput()
+        if(saved.surnames){
+          el.querySelector('[name=firstSurname]').value=saved.surnames
+          const legacy=document.createElement('fieldset')
+          legacy.disabled=true
+          while(el.children.length>1)legacy.append(el.children[1])
+          const toggle=document.createElement('label')
+          toggle.className='same legacy-toggle'
+          toggle.innerHTML='<input type=checkbox> Actualizar este registro anterior. Revisa los apellidos, los países y la fecha de nacimiento.'
+          toggle.firstChild.onchange=e=>{legacy.disabled=!e.target.checked}
+          el.append(toggle,legacy)
+          el.keepLegacy=()=>legacy.disabled
+        }
+      }
       people.append(el)
       initCountries(el)
       update()
-      if(people.children.length>1)el.querySelector('[name=type]').focus()
+      if(!saved&&people.children.length>1)el.querySelector('[name=type]').focus()
     }
-    $('#add').onclick=add
-    add()
+    $('#add').onclick=()=>add()
+    if(edit)edit.guests.forEach(add)
+    else add()
     submit(async d=>{
       const first=read(people.firstElementChild)
-      const guests=Array.from(people.children,el=>{
+      const guests=Array.from(people.children,(el,i)=>{
+        if(el.keepLegacy?.())return edit.guests[i]
         const p=read(el)
-        if(el.querySelector('fieldset').disabled)for(const k of locations)p[k]=first[k]
+        if(el.querySelector('.places').disabled)for(const k of locations)p[k]=first[k]
         return p
       })
-      await api('submit',{...auth,guests,purpose:d.purpose,plate:d.plate})
+      try{
+        await api('submit',{...auth,guests,purpose:d.purpose,plate:d.plate,groupEdit:!!edit})
+      }catch(error){
+        if(edit&&error.status===403){
+          clearTimeout(expiryTimer)
+          main.innerHTML='<section><h1>Código inactivo</h1><p>Contacta a tu anfitrión para solicitar otro código.</p></section>'
+          return
+        }
+        throw error
+      }
+      if(edit){
+        clearTimeout(expiryTimer)
+        main.innerHTML='<section><h1>Cambios guardados</h1><p>El código ya no está activo. Puedes cerrar esta página.</p></section>'
+        return
+      }
       if(correction){
         main.innerHTML='<section><h1>Corrección recibida</h1><p>El código ya no está activo.</p></section>'
         return
