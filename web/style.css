@@ -64,3 +64,7 @@ dialog input{margin:16px 0 8px}
   header div{padding:12px 0}
   input[type=date]{appearance:none}
 }
+
+.access{display:grid;gap:20px}
+.access input,#secret{font-family:ui-monospace,monospace;letter-spacing:.06em}
+.access button[type=submit]{min-height:48px}

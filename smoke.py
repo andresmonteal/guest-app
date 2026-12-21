@@ -21,12 +21,18 @@ with sync_playwright() as pw:
     h.click('[type=submit]')
     code=h.inner_text('#secret')
     link=h.locator('p').filter(has_text='Registro abierto').inner_text().splitlines()[-1]
+    assert link == h.url+'booking'
+    h.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copied=text}})")
+    h.click('#message')
+    message=h.evaluate('window.copied')
+    assert link in message and code in message and 'Demo 402' not in message
+    h.evaluate("navigator.clipboard.writeText('')")
     g=browser.new_page(viewport={'width':375,'height':812})
     g.set_default_timeout(3500)
     for start,count in [(0,2),(0,2),(2,4)]:
         g.goto(link)
         g.reload()
-        g.fill('[name=code]',code)
+        g.fill('[name=code]',code.lower().replace('-',' '))
         g.click('[type=submit]')
         g.select_option('[name=purpose]', 'Turismo y vacaciones')
         g.click('[data-tip=purpose]')
@@ -100,6 +106,9 @@ with sync_playwright() as pw:
     expect(h.locator('main strong')).to_have_text('4 de 5 huéspedes')
     assert h.inner_text('#secret') != correction
     h.on('dialog',lambda dialog: dialog.accept())
+    g.goto(h.url+'#'+'a'*32)
+    expect(g.locator('[name=code]')).to_be_visible()
+    assert g.url == link
     h.click('#delete')
     h.wait_for_selector('#new')
     browser.close()

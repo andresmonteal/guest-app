@@ -1,4 +1,6 @@
 import hashlib
+import threading
+import time
 import re
 import secrets
 import phonenumbers as phones
@@ -66,6 +68,53 @@ def digest(code):
     return hashlib.sha256(code.encode()).hexdigest()
 
 
+ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+DENIED = "Código incorrecto o inactivo. Pide un nuevo código a tu anfitrión."
+
+
+def code_hash(value):
+    if not isinstance(value, str) or len(value) > 120:
+        return None
+    value = value.strip()
+    # Preserve previously issued, case-sensitive codes.
+    if re.fullmatch(r"[a-zA-Z0-9_-]{24}", value):
+        return digest(value)
+    compact = value.replace("-", "").replace(" ", "").upper()
+    if len(compact) == 16 and all(c in ALPHABET for c in compact):
+        return digest(compact)
+    return None
+
+
+def issue(store, booking):
+    for _ in range(4):
+        code = "-".join("".join(secrets.choice(ALPHABET) for _ in range(4)) for _ in range(4))
+        key = code_hash(code)
+        if not store.by_hash(key):
+            booking.update(hash=key, active=True)
+            return code
+    raise Problem(503, "No se pudo generar el código. Intenta de nuevo.")
+
+
+class GuestLimit:
+    """Bound guest lookups per worker, including requests with changing source headers."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.requests = []
+
+    def allow(self, source):
+        with self.lock:
+            now = time.monotonic()
+            self.requests = [(t, s) for t, s in self.requests if now - t < 60]
+            key = digest(source)
+            if len(self.requests) >= 60 or sum(s == key for _, s in self.requests) >= 12:
+                return False
+            self.requests.append((now, key))
+            return True
+
+
+guest_limit = GuestLimit()
+
+
 def close_access(b):
     b.update(active=False, hash="")
     b.pop("correction", None)
@@ -77,9 +126,11 @@ def public(b):
     return {k: v for k, v in b.items() if not k.startswith("_") and k != "hash"}
 
 
-def handle(store, data, host):
+def handle(store, data, host, source="unknown"):
     try:
         check(isinstance(data, dict))
+        if data.get("action") in ("open", "submit"):
+            check(guest_limit.allow(source), "Demasiados intentos. Espera un minuto.", 429)
         return 200, execute(store, data, host)
     except Problem as e:
         return e.status, dict(error=e.message)
@@ -107,19 +158,17 @@ def execute(store, d, host):
         check(type(n) is int and 1 <= n <= 50)
         b.update(id=secrets.token_hex(16), expected=n, guests=[], purpose="", plate="")
     else:
-        ident = field(d, "id")
-        check(re.fullmatch("[a-f0-9]{32}", ident))
-        denied = "Código incorrecto o enlace inactivo. Pide un nuevo código a tu anfitrión."
         if guest:
-            code = field(d, "code", True)
-            check(re.fullmatch(r"[a-zA-Z0-9_-]{24}", code), denied, 403)
-        b = store.get(ident)
-        if guest:
-            check(b and b.get("hash") and b.get("active") and date(b["end"]) > now and
-                  secrets.compare_digest(b["hash"], digest(code)), denied, 403)
+            key = code_hash(d.get("code"))
+            check(key, DENIED, 403)
+            matches = store.by_hash(key)
+            check(len(matches) == 1, DENIED, 403)
+            b = matches[0]
+            check(("id" not in d or d["id"] == b["id"]) and b.get("active") and
+                  date(b["end"]) > now and secrets.compare_digest(b["hash"], key), DENIED, 403)
             target = b.get("correction")
             correcting = target is not None
-            check(correcting or len(b["guests"]) < b["expected"], denied, 403)
+            check(correcting or len(b["guests"]) < b["expected"], DENIED, 403)
             limit = 1 if correcting else b["expected"]
             if action == "open":
                 return dict(expected=limit, correction=correcting, arrival=b["start"][:10],
@@ -152,6 +201,9 @@ def execute(store, d, host):
                 close_access(b)
             store.save(b)
             return dict(ok=True)
+        ident = field(d, "id")
+        check(re.fullmatch("[a-f0-9]{32}", ident))
+        b = store.get(ident)
         check(b, "Reserva inexistente.", 404)
         if action == "delete":
             store.delete(b)
@@ -179,8 +231,7 @@ def execute(store, d, host):
         else:
             check(len(b["guests"]) < b["expected"], "El registro ya está completo.", 409)
             b.pop("correction", None)
-        result["code"] = secrets.token_urlsafe(18)
-        b.update(hash=digest(result["code"]), active=True)
+        result["code"] = issue(store, b)
     elif action == "revoke":
         close_access(b)
     store.save(b)

@@ -19,6 +19,12 @@ class Local:
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.execute("CREATE TABLE IF NOT EXISTS bookings(id TEXT PRIMARY KEY, body TEXT)")
 
+        self.db.execute("CREATE INDEX IF NOT EXISTS booking_codes ON bookings(json_extract(body, '$.hash'))")
+
+    def by_hash(self, key):
+        rows = self.db.execute("SELECT body FROM bookings WHERE json_extract(body, '$.hash')=? LIMIT 2", (key,))
+        return [json.loads(row[0]) for row in rows]
+
     def all(self):
         return [json.loads(r[0]) for r in self.db.execute("SELECT body FROM bookings")]
 
@@ -52,6 +58,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                  "/style.css": ("style.css", "text/css")}
+        if self.path in ("/booking", "/booking/"):
+            files[self.path] = files["/"]
         if self.path not in files:
             return self.reply(404, b"")
         name, mime = files[self.path]
@@ -63,7 +71,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path != "/api/registration" or not 0 < size <= 500000 or self.headers.get_content_type() != "application/json":
                 raise ValueError()
             host = secrets.compare_digest(self.headers.get("Authorization", ""), "Bearer " + token)
-            status, body = handle(store, json.loads(self.rfile.read(size)), host)
+            status, body = handle(store, json.loads(self.rfile.read(size)), host, self.client_address[0])
             self.reply(status, json.dumps(body).encode())
         except (ValueError, TypeError):
             self.reply(400, b"{}")

@@ -175,7 +175,7 @@ function create(){
 const labels={names:'Nombres',firstSurname:'Primer apellido',birthDate:'Fecha de nacimiento',type:'Tipo de documento',number:'Número de documento',email:'Correo',phone:'Teléfono',residenceCountry:'País de residencia',originCountry:'País de origen',residence:'Ciudad de residencia',origin:'Ciudad de origen'}
 function review(b,code){
   main.className=''
-  const id=b.id, link=location.origin+'/#'+id
+  const id=b.id, link=location.origin+'/booking'
   const valid=Date.parse(b.end+'-05:00')>Date.now()
   const active=b.active && valid
   const full=b.guests.length>=b.expected
@@ -190,8 +190,8 @@ function review(b,code){
   <div class=bar><strong>${count(b)}</strong><b>${pending(b)} por ingresar en Vecindapp</b></div>
   <progress value="${b.guests.length}" max="${b.expected}"></progress>
   <p>Motivo · ${esc(b.purpose||'Sin enviar')} &nbsp; Placa · ${esc(b.plate||'—')}</p>
-  ${active?`<p>${message}<br>${link}</p>${code?`<p>Código de un solo vistazo · <b id=secret>${code}</b><br>Guárdalo ahora y compártelo por separado.</p>`:''}`:`<p>${message}</p>`}
-  <div class=bar>${active?'<button id=link>Copiar enlace</button>'+(code?'<button id=code>Copiar código</button>':'')+'<button class=danger id=revoke>Revocar</button>':''}
+  ${active?`<p>${message}<br>${link}</p>${code?`<p>Código de acceso · <b id=secret>${code}</b><br>Copia el código ahora. Solo se muestra una vez.</p>`:''}`:`<p>${message}</p>`}
+  <div class=bar>${active?'<button id=link>Copiar enlace</button>'+(code?'<button id=code class=alt>Copiar código</button><button id=message>Copiar mensaje</button>':'')+'<button class=danger id=revoke>Revocar</button>':''}
   ${valid&&!full?'<button id=renew class=alt>Nuevo código de registro</button>':''}
   ${valid&&b.expected<50?'<button id=extend class=alt>Ampliar grupo</button>':''}</div></section>
   <h2>Turista / Huésped</h2>
@@ -208,7 +208,15 @@ function review(b,code){
   $('#refresh').onclick=async()=>{const current=(await api('list')).find(x=>x.id===id);current?review(current):list()}
   if(active){
     $('#link').onclick=()=>copy(link)
-    if(code) $('#code').onclick=()=>copy(code)
+    if(code){
+      $('#code').onclick=()=>copy(code)
+      $('#message').onclick=()=>{
+        const instructions=correction
+          ? 'Usa este código una sola vez para corregir tus datos. Completa de nuevo el formulario con la información correcta.'
+          : 'Antes de llegar a Armenia, registra a todas las personas que se hospedarán contigo. Si ya registraste a alguien, agrega solo a quienes faltan.'
+        copy(`¡Hola! 👋\n\n${instructions}\n\n${link}\nCódigo de acceso: ${code}\n\nPor favor, no compartas este código. ¡Gracias!`)
+      }
+    }
     $('#revoke').onclick=async()=>review((await api('revoke',{id})).booking)
   }
   async function issue(action,fields={}){
@@ -240,14 +248,18 @@ function review(b,code){
     }
   })
 }
-function guest(id){
+function guest(){
   main.className='narrow'
-  main.innerHTML=`<h1>Registro de huéspedes</h1><section><form>${fields([['code','Código enviado por tu anfitrión','password']])}<br><br><button type=submit>Continuar</button></form></section>`
+  main.innerHTML=`<h1>Registro de huéspedes</h1><p>Ingresa el código que recibiste de tu anfitrión.</p>
+    <section><form method=post class=access>
+    ${input('code','Código de acceso','password','required autocomplete=one-time-code autocapitalize=none spellcheck=false')}
+    <button type=submit>Continuar</button>
+    </form></section>`
   submit(async({code})=>{
-    const auth={id,code}
+    const auth={code}
     const {expected,arrival,today,countries,purposes,correction}=await api('open',auth)
     main.innerHTML=`<h1>Datos de tu viaje</h1><p>Registra hasta ${expected} personas. Si ya enviaste datos, agrega solo a quienes faltan.</p>
-    <form><section><h2>Sobre la estadía</h2><div class=grid>${selectField('purpose','Motivo del viaje',purposes)}${input('plate','Placa (opcional)')}</div>
+    <form method=post><section><h2>Sobre la estadía</h2><div class=grid>${selectField('purpose','Motivo del viaje',purposes)}${input('plate','Placa (opcional)')}</div>
     <small>El motivo y la placa se guardan con el primer envío.</small></section>
     <div id=people></div><div class=bar><button type=button class=alt id=add>＋ Agregar huésped</button><button type=submit>Enviar registro</button></div></form>`
     if(correction){
@@ -340,4 +352,9 @@ function guest(id){
     })
   })
 }
-location.hash?guest(location.hash.slice(1)):list()
+// Old booking links still work, but the code alone identifies the booking.
+if(location.pathname==='/' && /^#[a-f0-9]{32}$/.test(location.hash)){
+  history.replaceState(null,'','/booking')
+}
+if(/^\/booking\/?$/.test(location.pathname))guest()
+else list()

@@ -43,7 +43,8 @@ def registration(req: func.HttpRequest):
         host = authorized(req.headers)
         if isinstance(data, dict) and data.get("action") not in ("open", "submit") and not host:
             return func.HttpResponse(json.dumps({"error":"Acceso restringido."}), status_code=403, mimetype="application/json", headers={"Cache-Control":"no-store"})
-        status, body = handle(storage(), data, host)
+        source = req.headers.get("x-forwarded-for", "unknown").split(",")[-1].strip()
+        status, body = handle(storage(), data, host, source)
     except RuntimeError as exc:
         code = str(exc) if str(exc) in {"CONFIG", "SDK", "INIT", "IMPORT"} else "API"
         status, body = 503, {"error": "Servicio no disponible.", "code": code}

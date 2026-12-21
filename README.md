@@ -6,7 +6,7 @@ Standalone registration for one host team. No tracker integration, external scri
 
 From the repository root, run `python3 -m venv .venv`, `.venv/bin/pip install -r api/requirements.txt`, then `.venv/bin/python local.py` and visit http://127.0.0.1:8080/. In another terminal use `cat .local-host` and enter the generated key. Keep it private. Local mode binds to loopback. Use synthetic data only. Local SQLite (guest.db) and the key are ignored by Git. Stop the server before removing .local-host to rotate it. Refreshing the host page requires signing in again.
 
-Choose **Nueva reserva**. Pick dates only. Check-in is 15:00 and checkout is 11:00 in America/Bogota. Previously saved times are retained. Copy the link and save the separate code immediately. Share the code through a separate channel. The fragment is a random public booking identifier. Only the hashed code is stored. The server clears the code hash when the guest count is reached and rejects all codes at checkout. **Revocar** disables access immediately. **Nuevo código de registro** replaces the code for the same URL while spaces remain. Old full bookings also reject their original codes. The local URL works on this computer only.
+Choose **Nueva reserva**. Pick dates only. Check-in is 15:00 and checkout is 11:00 in America/Bogota. Previously saved times are retained. Use / for the host dashboard and /booking for every guest. **Copiar mensaje** copies the Spanish invitation with its link and code while the code is visible. Send it privately. The code alone grants access. New codes have 16 random characters grouped in fours. Case, spaces and hyphens are optional. Older links redirect in the browser to /booking and previously issued 24-character codes remain case sensitive. Only the hashed code is stored. The server clears the code hash when the guest count is reached and rejects all codes at checkout. **Revocar** disables access immediately. **Nuevo código de registro** replaces the code for the same URL while spaces remain. Old full bookings also reject their original codes. The local URL works on this computer only.
 
 The lead can add the whole group or return to add missing people. First submission sets purpose and plate. Document type plus uppercased number ignoring whitespace identifies a guest within one booking. Retries preserve the original record. The form never displays saved guest details. Required fields block incomplete records. Blank slots show all missing fields. **Actualizar** reloads the host view.
 
@@ -17,13 +17,13 @@ Copy each row manually into Turista / Huésped. Order is unit, window, names, fi
 - **Ampliar grupo** sets a higher total (up to 50) and issues a fresh code. The first submission’s trip purpose and plate stay unchanged.
 - **Pedir corrección** issues a one-use code for the selected person. Send it only to that guest. The original record stays intact until a valid replacement is received. The replacement returns to pending in Vecindapp. Particular is retained only for an unchanged document type and number.
 - Only one code works per booking at a time. If correcting a partial group, issue another registration code afterwards to fill remaining places. Refresh before approving corrected records.
-- Closing access blocks guest operations. The static page remains public. Malformed codes are rejected before a document lookup. Well-formed requests can still consume API and database quota. No network rate limiter is configured.
+- Closing access blocks guest operations. The static page remains public. Malformed codes are rejected before a document lookup. Well-formed requests can still consume API and database quota. Each worker allows 12 guest requests per source and 60 total per rolling minute across open and submit. This is a best-effort throttle. Proxy headers, scaling and worker restarts can affect it. It is not a distributed or edge limit. No CAPTCHA is enabled. Keep the Firestore hash field indexed. Lookup uses a single-field equality query and rejects ambiguous matches.
 
 Guests under 18 on arrival show a notice in both views. The app does not verify parental authorization or submit to SIRE. The trip purposes are descriptive choices, not official reporting codes.
 
 ## Deletion
 
-Sign in, choose **Revisar → Eliminar reserva** and confirm. This removes the entire SQLite row or Firestore document including guests, authorizations and link hash. Backups, copied text and records in external systems have separate retention.
+Sign in, choose **Revisar → Eliminar reserva** and confirm. This removes the entire SQLite row or Firestore document including guests, authorizations and code hash. Backups, copied text and records in external systems have separate retention.
 
 ## Tests
 

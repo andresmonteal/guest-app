@@ -1,4 +1,8 @@
 {
+  "routes": [
+    {"route": "/booking", "rewrite": "/index.html"},
+    {"route": "/booking/", "rewrite": "/index.html"}
+  ],
   "platform": { "apiRuntime": "python:3.11" },
   "globalHeaders": {
     "Referrer-Policy": "no-referrer",

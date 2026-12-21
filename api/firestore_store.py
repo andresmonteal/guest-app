@@ -51,6 +51,21 @@ class Firestore:
             if not token:
                 break
 
+    def by_hash(self, key):
+        query = {
+            "from": [{"collectionId": "bookings"}],
+            "where": {"fieldFilter": {
+                "field": {"fieldPath": "hash"}, "op": "EQUAL",
+                "value": {"stringValue": key},
+            }},
+            "limit": 2,
+        }
+        url = self.url.rsplit("/", 1)[0] + ":runQuery"
+        response = self.session.post(url, json={"structuredQuery": query}, timeout=15)
+        response.raise_for_status()
+        docs = (item["document"] for item in response.json() if "document" in item)
+        return [dict(decode({"mapValue": doc}), _version=doc["updateTime"]) for doc in docs]
+
     def get(self, ident):
         response = self.session.get(self.url + "/" + ident, timeout=15)
         if response.status_code == 404:

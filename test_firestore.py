@@ -17,6 +17,10 @@ class FirestoreTests(unittest.TestCase):
         self.assertEqual(opts["params"], {"currentDocument.exists": "false"})
         doc = dict(opts["json"], updateTime="2026-01-01T00:00:00Z")
         session.get.return_value.json.return_value = doc
+        session.post.return_value.json.return_value = [{"document":doc}]
+        self.assertEqual(store.by_hash("digest")[0]["_version"], doc["updateTime"])
+        self.assertTrue(session.post.call_args.args[0].endswith("/documents:runQuery"))
+        self.assertEqual(session.post.call_args.kwargs["json"]["structuredQuery"]["limit"],2)
         booking = store.get("demo")
         self.assertEqual(booking, dict(data, _version=doc["updateTime"]))
         session.get.return_value.json.side_effect = [{"nextPageToken":"next"}, {"documents":[doc]}]

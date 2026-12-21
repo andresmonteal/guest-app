@@ -8,10 +8,42 @@ from unittest.mock import patch
 os.environ["GUEST_DB"] = ":memory:"
 sys.path.insert(0, "api")
 import handler as f
+import core
 from local import store
 
 
 class Tests(unittest.TestCase):
+    def setUp(self):
+        limiter = patch.object(core, "guest_limit", core.GuestLimit())
+        limiter.start()
+        self.addCleanup(limiter.stop)
+
+    def test_permanent_link(self):
+        a, b = self.create(), self.create()
+        code = a["code"]
+        self.assertRegex(code, r"^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$")
+        self.assertNotIn(code, json.dumps(store.get(a["id"])))
+        self.request("open", code=code.lower().replace("-", " "))
+        old = "A_bc-123" * 3
+        store.save(dict(store.get(b["id"]), hash=core.digest(old)))
+        self.request("open", code=old)
+        self.request("open", **dict(b, code=old))
+        self.request("open",403,code=old.lower())
+        self.host("revoke", id=a["id"])
+        self.request("open",403,code=code)
+
+    def test_throttle(self):
+        with patch.object(store, "by_hash", wraps=store.by_hash) as lookup:
+            with patch("core.time.monotonic", return_value=1):
+                for _ in range(12):
+                    self.request("open",403,code="A"*16)
+                self.request("submit",429,code="A"*16)
+                self.host("list")
+                self.assertEqual(lookup.call_count,12)
+            with patch("core.time.monotonic", return_value=62):
+                self.request("open",403,code="bad")
+                self.assertEqual(lookup.call_count,12)
+
     def request(self, action, status=200, roles=None, **data):
         headers = {"content-type": "application/json"}
         if roles:
@@ -85,6 +117,8 @@ class Tests(unittest.TestCase):
         self.assertFalse(people[1]["approved"])
         self.assertEqual(people[:1]+people[2:], original[:1]+original[2:])
         self.host("status", status=409, id=ident, index=1, key="approved", value=True)
+        # New registration session after the correction window.
+        core.guest_limit = core.GuestLimit()
         extra = self.host("extend", id=ident, expected=5)
         self.request("open",403, **a)
         self.request("submit", id=ident, code=extra["code"], guests=[p], purpose="Otro")
