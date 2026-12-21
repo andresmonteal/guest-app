@@ -68,3 +68,40 @@ dialog input{margin:16px 0 8px}
 .access{display:grid;gap:20px}
 .access input,#secret{font-family:ui-monospace,monospace;letter-spacing:.06em}
 .access button[type=submit]{min-height:48px}
+
+/* Host reservation review */
+.review{max-width:1000px}
+.overview{display:grid;grid-template-columns:1.1fr 1fr;gap:18px;margin:14px 0 32px}
+.overview section{min-width:0;margin:0;display:flex;flex-direction:column;justify-content:center}
+.kicker{font-weight:650;color:#bc1743;font-size:14px;margin-bottom:6px}
+.review h1{margin-bottom:8px}
+.review h2{margin:0;font-size:20px;line-height:1.25}
+.review strong{font-size:21px;letter-spacing:-.5px}
+.review progress{height:10px;display:block;margin:12px 0 22px}
+.quiet{background:transparent;font-size:14px;color:#535353;padding:10px 0;text-decoration:underline;text-underline-offset:3px}
+#revoke,#delete{color:#a52a36}
+.sharing{gap:9px}
+.shareLine,.personHeading{display:flex;align-items:center;gap:12px}
+.shareLine{justify-content:space-between;border:1px solid #eee;border-radius:12px;padding:2px 4px 2px 14px;font-size:14px}
+.shareLine:has(#secret){background:#fff4f6;border-color:#ffe2ea;font-size:16px}
+.copyIcon{flex:none;display:grid;place-items:center;width:44px;height:44px;background:transparent;color:#393136;border-radius:10px;padding:0}
+.copyIcon:hover,.copyIcon:focus-visible{background:#ffedf1;color:#bb1240}
+.personHeading{margin-bottom:16px}
+.personHeading .copyIcon{margin-left:auto;background:#f7f5f6}
+.ordinal{font-weight:650;font-size:14px;color:#bf1447;background:#ffeff3;border-radius:50%;padding:9px;width:39px;text-align:center;flex:none}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 24px;margin:0}
+.overview .facts{grid-template-columns:2fr 1fr;border-top:1px solid #eee;padding-top:14px}
+.facts dt{color:#666;font-size:13px;margin-bottom:2px}
+.facts dd{margin:0;font-size:16px;font-weight:500}
+.review details{padding:12px 0;color:#555}
+.review summary{cursor:pointer}
+@media(max-width:800px){
+ .overview{grid-template-columns:1fr;gap:12px}
+ .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .review strong{font-size:19px}
+ .personHeading h2{font-size:18px}
+ .facts dd{font-size:15px}
+ .person .facts div:nth-child(4){grid-column:1/-1}
+ .person .facts div:nth-child(3){grid-column:1/-1}
+}
+dialog textarea{display:block;width:100%;font:inherit;margin:12px 0}

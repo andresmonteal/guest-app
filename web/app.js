@@ -41,8 +41,6 @@ const tips={
   residenceCountry:'País de residencia',originCountry:'País de origen',residence:'Ciudad donde vives habitualmente.',
   originCountry:'País desde donde viajas a Armenia para esta estadía.',
   origin:'Ciudad desde donde viajas a Armenia. No es tu lugar de nacimiento.',
-  particular:'Registra un permiso particular existente sin cambiar el estado de turista.',
-  approved:'Marca esta casilla solo cuando Vecindapp confirme la autorización de turista.'
 }
 let serial=0
 function help(name,title){
@@ -120,12 +118,29 @@ function submit(fn){
     try{await fn(Object.fromEntries(new FormData(e.target)))}finally{btn.disabled=false}
   }
 }
-function copy(value){
-  navigator.clipboard.writeText(value).then(()=>note('Copiado'),()=>note('Selecciona el texto y cópialo manualmente.'))
+async function copy(button,value){
+  try{
+    await navigator.clipboard.writeText(value)
+    clearTimeout(button.resetTimer)
+    button.textContent='✓'
+    button.setAttribute('aria-label','Copiado')
+    button.resetTimer=setTimeout(()=>{
+      button.innerHTML=copyIcon
+      button.setAttribute('aria-label',button.title)
+    },1600)
+  }catch{
+    const modal=document.createElement('dialog')
+    modal.innerHTML='<form method=dialog><label>Copia el texto manualmente<textarea readonly rows=6></textarea></label><button>Cerrar</button></form>'
+    document.body.append(modal)
+    modal.onclose=()=>modal.remove()
+    const area=modal.querySelector('textarea')
+    area.value=value
+    modal.showModal()
+    area.select()
+  }
 }
 const dates=b=>b.start.replace('T',' ')+' → '+b.end.replace('T',' ')+' · Bogotá'
 const count=b=>`${b.guests.length} de ${b.expected} huéspedes`
-const pending=b=>b.guests.filter(p=>!p.approved).length
 async function list(){
   let bookings
   try{bookings=await api('list')}catch(e){
@@ -150,7 +165,7 @@ async function list(){
   main.className=''
   main.innerHTML=`<div class=bar><h1>Reservas</h1><button id=new>＋ Nueva reserva</button></div>
   ${bookings.map(b=>`<section class=bar><div><h2>${esc(b.unit)} · ${esc(b.reference)}</h2><small>${dates(b)}</small></div>
-  <div>${count(b)} · ${pending(b)} pendientes</div><button class=alt>Revisar</button></section>`).join('')||'<section>Crea tu primera reserva para compartir el registro.</section>'}`
+  <div>${count(b)}</div><button class=alt>Revisar</button></section>`).join('')||'<section>Crea tu primera reserva para compartir el registro.</section>'}`
   $('#new').onclick=create
   document.querySelectorAll('section button').forEach((btn,i)=>btn.onclick=()=>review(bookings[i]))
 }
@@ -173,108 +188,104 @@ function create(){
   })
 }
 const labels={names:'Nombres',firstSurname:'Primer apellido',birthDate:'Fecha de nacimiento',type:'Tipo de documento',number:'Número de documento',email:'Correo',phone:'Teléfono',residenceCountry:'País de residencia',originCountry:'País de origen',residence:'Ciudad de residencia',origin:'Ciudad de origen'}
-function review(b,code){
-  main.className=''
-  const id=b.id, link=location.origin+'/booking'
-  const valid=Date.parse(b.end+'-05:00')>Date.now()
-  const active=b.active && valid
-  const full=b.guests.length>=b.expected
-  const correction=Number.isInteger(b.correction)
-  const group=b.groupEdit
-  const expires=group?.until.slice(11,16)
-  const message=active&&group?'Corrección de reserva · hasta las '+expires+' (Bogotá) · máximo '+group.limit+' huéspedes':!valid?'Estadía finalizada':active?(correction?
-    'Corrección para el huésped '+(b.correction+1)+' · un solo envío':
-    'Registro abierto hasta completar el grupo o hasta la salida'):
-    full?'Registro completo · código desactivado':'Registro cerrado'
-  const row=p=>[b.unit,dates(b),p.names,p.firstSurname||p.surnames,p.secondSurname,p.birthDate,p.type,p.number,p.email,p.phone,countryName(p.residenceCountry),p.residence,countryName(p.originCountry),p.origin,b.purpose,b.plate].filter(Boolean).join(' · ')
-  main.innerHTML=`<div class=bar><button class=alt id=back>← Reservas</button><button class=alt id=refresh>Actualizar</button></div>
-  <section><h1>${esc(b.unit)} · ${esc(b.reference)}</h1><p>${dates(b)}</p>
-  <div class=bar><strong>${count(b)}</strong><b>${pending(b)} por ingresar en Vecindapp</b></div>
-  <progress value="${b.guests.length}" max="${b.expected}"></progress>
-  <p>Motivo · ${esc(b.purpose||'Sin enviar')} &nbsp; Placa · ${esc(b.plate||'—')}</p>
-  ${active?`<p>${message}<br>${link}</p>${code?`<p>Código de acceso · <b id=secret>${code}</b><br>Copia el código ahora. Solo se muestra una vez.</p>`:''}`:`<p>${message}</p>`}
-  <div class=bar>${active?'<button id=link>Copiar enlace</button>'+(code?'<button id=code class=alt>Copiar código</button><button id=message>Copiar mensaje</button>':'')+'<button class=danger id=revoke>Revocar</button>':''}
-  ${valid&&!full?'<button id=renew class=alt>Nuevo código de registro</button>':''}
-  ${valid&&b.expected<50?'<button id=extend class=alt>Ampliar grupo</button>':''}
-  ${valid&&b.guests.length?'<button id=groupEdit>Corregir reserva</button>':''}</div>
-  ${active&&group?'<small>Comparte este código solo con el titular verificado de la reserva.</small>':''}</section>
-  <h2>Turista / Huésped</h2>
-  ${b.guests.map((p,i)=>`<article><div class=bar><h2>${esc([p.names,p.firstSurname||p.surnames,p.secondSurname].filter(Boolean).join(' '))}</h2><span class="tag ${p.approved?'ok':''}">${p.approved?'Aprobado':'Pendiente en Vecindapp'}</span></div>
-  ${p.minor?'<div class=minor>'+minorNote+'</div>':''}
-  ${p.surnames?'<p>Registro anterior sin fecha de nacimiento, países ni apellidos separados.</p>':''}
-  <p>${esc(row(p))}</p><div class=bar><button>Copiar fila</button>
-  ${valid?'<button class="alt correct">Pedir corrección</button>':''}
-  <label><input type=checkbox name=particular ${p.particular?'checked':''}> Particular existente</label>${help('particular','Particular')}
-  <label><input type=checkbox name=approved ${p.approved?'checked':''}> Turista aprobado</label>${help('approved','Turista')}</div></article>`).join('')}
-  ${Array.from({length:b.expected-b.guests.length},(_,i)=>`<div class=row><b>Huésped ${b.guests.length+i+1}</b> <span class="tag wait">Sin enviar</span><br><small>Faltan · ${Object.values(labels).join(', ')}</small></div>`).join('')}
-  <button class=danger id=delete>Eliminar reserva</button>`
-  $('#back').onclick=list
-  $('#refresh').onclick=async()=>{const current=(await api('list')).find(x=>x.id===id);current?review(current):list()}
-  if(active){
-    $('#link').onclick=()=>copy(link)
-    if(code){
-      $('#code').onclick=()=>copy(code)
-      $('#message').onclick=()=>{
-        const instructions=group
-          ? `Revisa los datos de tu grupo y guarda los cambios en un solo envío. Puedes registrar hasta ${group.limit} personas en total. Este código privado vence a las ${expires} (hora de Bogotá).`
-          : correction
-          ? 'Usa este código una sola vez para corregir tus datos. Completa de nuevo el formulario con la información correcta.'
-          : 'Antes de llegar a Armenia, registra a todas las personas que se hospedarán contigo. Si ya registraste a alguien, agrega solo a quienes faltan.'
-        copy(`¡Hola! 👋\n\n${instructions}\n\n${link}\nCódigo de acceso: ${code}\n\nPor favor, no compartas este código. ¡Gracias!`)
-      }
-    }
-    $('#revoke').onclick=async()=>review((await api('revoke',{id})).booking)
-  }
-  async function issue(action,fields={}){
-    const r=await api(action,{id,...fields})
+const copyIcon='<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4a2 2 0 0 0-2-2H5a3 3 0 0 0-3 3v8a2 2 0 0 0 2 2h1"/></svg>'
+function copyButton(title,id=''){
+  return `<button type="button" class="copyIcon" ${id?'id="'+id+'"':''} aria-label="${title}" title="${title}">${copyIcon}</button>`
+}
+function generateCode(b){
+  const hasGuests=b.guests.length>0
+  const modal=document.createElement('dialog')
+  modal.setAttribute('aria-labelledby','editTitle')
+  modal.innerHTML=`<form><h2 id=editTitle>Generar código</h2>
+    <p>${hasGuests?'El titular podrá ver y editar los datos de todo el grupo, incluidos documentos y fechas de nacimiento. El código vence en 30 minutos, al guardar o a la salida.':'El titular recibirá un formulario en blanco. El código se desactiva al completar el grupo o a la salida.'}</p>
+    <label>Máximo de huéspedes en total<input type=number name=limit min="${b.expected}" max=50 required value="${b.expected}"></label>
+    <p>Aumenta el máximo para permitir más huéspedes.${b.active?' El código anterior dejará de funcionar.':''}</p>
+    ${hasGuests?'<label class=same><input type=checkbox required> Verifiqué al titular y autorizo el acceso a los datos del grupo.</label>':''}
+    <div class=bar><button type=button class=alt>Cancelar</button><button type=submit>Generar código</button></div></form>`
+  document.body.append(modal)
+  modal.onclose=()=>modal.remove()
+  modal.querySelector('.alt').onclick=()=>modal.close()
+  modal.querySelector('form').onsubmit=async e=>{
+    e.preventDefault()
+    const limit=Number(e.target.elements.limit.value)
+    const action=hasGuests?'group':limit>b.expected?'extend':'renew'
+    const fields=hasGuests?{limit,confirmDisclosure:true}:{expected:limit}
+    modal.close()
+    const r=await api(action,{id:b.id,...fields})
     review(r.booking,r.code)
     window.scrollTo(0,0)
   }
-  if($('#groupEdit')) $('#groupEdit').onclick=()=>{
-    const modal=document.createElement('dialog')
-    modal.setAttribute('aria-labelledby','editTitle')
-    modal.innerHTML=`<form><h2 id=editTitle>Corregir reserva</h2>
-      <p>Quien tenga el código podrá ver y editar datos personales de todo el grupo, incluidos documentos y fechas de nacimiento.</p>
-      <label>Máximo de huéspedes en total<input type=number name=limit min="${b.expected}" max=50 required value="${b.expected}"></label>
-      <p>Para permitir una persona más, aumenta el máximo. Solo cambia el total si se registra.</p>
-      <p>El código anterior quedará inactivo. El nuevo permite un envío y vence en 30 minutos o a la salida.</p>
-      <label class=same><input type=checkbox required> Verifiqué al titular y autorizo el acceso a los datos del grupo.</label>
-      <div class=bar><button type=button class=alt>Cancelar</button><button type=submit>Generar código</button></div></form>`
-    document.body.append(modal)
-    modal.onclose=()=>modal.remove()
-    modal.querySelector('.alt').onclick=()=>modal.close()
-    modal.querySelector('form').onsubmit=async e=>{
-      e.preventDefault()
-      const limit=Number(e.target.elements.limit.value)
-      modal.close()
-      await issue('group',{limit,confirmDisclosure:true})
-    }
-    modal.showModal()
+  modal.showModal()
+}
+function detail(label,value){
+  return `<div><dt>${label}</dt><dd>${esc(value||'Sin registrar')}</dd></div>`
+}
+function guestCard(p,index){
+  const name=[p.names,p.firstSurname||p.surnames,p.secondSurname].filter(Boolean).join(' ')
+  const place=(city,country)=>[city,countryName(country)].filter(Boolean).join(', ')
+  return `<article class=person>
+    <div class=personHeading><span class=ordinal>${String(index+1).padStart(2,'0')}</span>
+    <h2>${esc(name)}</h2>${copyButton('Copiar fila del huésped '+(index+1))}</div>
+    ${p.minor?'<div class=minor>'+minorNote+'</div>':''}
+    ${p.surnames?'<p>Registro anterior sin fecha de nacimiento, países ni apellidos separados.</p>':''}
+    <dl class=facts>
+      ${detail('Documento',p.type+' · '+p.number)}
+      ${detail('Nacimiento',p.birthDate)}
+      ${detail('Teléfono',p.phone)}
+      ${detail('Correo electrónico',p.email)}
+      ${detail('Residencia',place(p.residence,p.residenceCountry))}
+      ${detail('Origen',place(p.origin,p.originCountry))}
+    </dl></article>`
+}
+function review(b,code){
+  main.className='review'
+  const id=b.id, link=location.origin+'/booking'
+  const valid=Date.parse(b.end+'-05:00')>Date.now()
+  const group=b.groupEdit
+  const active=b.active && valid && (!group||Date.parse(group.until)>Date.now())
+  const missing=b.expected-b.guests.length
+  const message=!valid?'Estadía finalizada':!active?'Código inactivo':group?
+    'Edición del grupo hasta las '+group.until.slice(11,16)+' · Bogotá · máximo '+group.limit:
+    Number.isInteger(b.correction)?'Corrección individual activa':'Registro abierto hasta completar el grupo o la salida'
+  const row=p=>[b.unit,dates(b),p.names,p.firstSurname||p.surnames,p.secondSurname,p.birthDate,p.type,p.number,p.email,p.phone,countryName(p.residenceCountry),p.residence,countryName(p.originCountry),p.origin,b.purpose,b.plate].filter(Boolean).join(' · ')
+  main.innerHTML=`<nav class=bar><button class=quiet id=back>← Reservas</button><button class=quiet id=refresh>Actualizar</button></nav>
+    <div class=overview>
+    <section><div class=kicker>Reserva · ${esc(b.reference)}</div><h1>Unidad ${esc(b.unit)}</h1>
+    <p>${dates(b)}</p>
+    <dl class=facts>${detail('Motivo',b.purpose)}${detail('Placa',b.plate||'—')}</dl></section>
+    <section class=sharing>
+      <div class=bar><h2>Acceso de huéspedes</h2>${active?'<button class=quiet id=revoke>Revocar</button>':''}</div>
+      <small>${message}</small>
+      ${active&&code?`<div class=shareLine><b id=secret>${code}</b>${copyButton('Copiar código','code')}</div>
+        <small>Visible solo ahora. Compártelo únicamente con el titular.</small>`:''}
+      ${valid?`<div class=shareLine><span id=address>${link}</span>${copyButton('Copiar enlace','link')}</div>
+      <button id=generate>Generar código</button>`:''}
+    </section></div>
+    <div class=bar><strong>${count(b)}</strong><small>${missing?(missing===1?'Falta 1 registro':'Faltan '+missing+' registros'):'Registro completo'}</small></div>
+    <progress aria-label="Huéspedes registrados" value="${b.guests.length}" max="${b.expected}"></progress>
+    ${b.guests.map(guestCard).join('')}
+    ${missing?`<details><summary>Datos pendientes de registro</summary><p>${Object.values(labels).join(', ')}</p></details>`:''}
+    <button class=quiet id=delete>Eliminar reserva</button>`
+  $('#back').onclick=list
+  $('#refresh').onclick=async()=>{const current=(await api('list')).find(x=>x.id===id);current?review(current):list()}
+  if(valid){
+    $('#link').onclick=e=>copy(e.currentTarget,link)
+    $('#generate').onclick=()=>generateCode(b)
   }
-  if($('#renew')) $('#renew').onclick=()=>{
-    if(confirm('Se invalidará el código anterior. El nuevo solo permite agregar huéspedes pendientes.'))return issue('renew')
-  }
-  if($('#extend')) $('#extend').onclick=()=>{
-    const total=prompt('Nuevo total de huéspedes, incluidos los ya registrados (máximo 50). Se reemplazará el código anterior.',String(b.expected+1))
-    if(total!==null)return issue('extend',{expected:Number(total)})
+  if(active){
+    if(code) $('#code').onclick=e=>copy(e.currentTarget,code)
+    $('#revoke').onclick=async()=>review((await api('revoke',{id})).booking)
   }
   $('#delete').onclick=async()=>{
     if(confirm('¿Eliminar definitivamente la reserva y todos sus huéspedes?')){
       await api('delete',{id});list()
     }
   }
-  document.querySelectorAll('article').forEach((el,index)=>{
-    el.querySelector('button').onclick=()=>copy(row(b.guests[index]))
-    if(valid)el.querySelector('.correct').onclick=()=>{
-      if(confirm('¿Solicitar una corrección para '+el.querySelector('h2').textContent+'? El código anterior dejará de funcionar. Al recibir los datos nuevos, revisa de nuevo la autorización de turista.'))return issue('correct',{index})
-    }
-    el.onchange=async({target})=>{
-      const value=target.checked
-      target.checked=!value
-      review((await api('status',{id,index,key:target.name,value,revision:b.guests[index].revision||0})).booking)
-    }
+  document.querySelectorAll('.person .copyIcon').forEach((button,index)=>{
+    button.onclick=()=>copy(button,row(b.guests[index]))
   })
 }
+
 function guest(){
   main.className='narrow'
   main.innerHTML=`<h1>Registro de huéspedes</h1><p>Ingresa el código que recibiste de tu anfitrión.</p>
