@@ -56,7 +56,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+        files = {"/armenia.svg": ("armenia.svg", "image/svg+xml"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                  "/style.css": ("style.css", "text/css")}
         if self.path in ("/booking", "/booking/"):
             files[self.path] = files["/"]

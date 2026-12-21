@@ -105,3 +105,54 @@ dialog input{margin:16px 0 8px}
  .person .facts div:nth-child(3){grid-column:1/-1}
 }
 dialog textarea{display:block;width:100%;font:inherit;margin:12px 0}
+
+/* Guest registration */
+.booking.welcome{max-width:510px;padding-top:clamp(18px,7vh,84px)}
+.booking .entry{padding:0;overflow:hidden;box-shadow:0 12px 42px #49282d0c}
+.entry img{width:100%;height:auto;display:block}
+.entryBody{padding:clamp(20px,4vw,34px)}
+.welcome h1{font-size:clamp(27px,5vw,34px)}
+.booking h1{margin-bottom:10px}
+.booking h1:focus{outline:none}
+.entryBody p{margin-bottom:22px}
+.entryBody input{letter-spacing:.04em}
+.booking button[type=submit]{min-height:50px}
+.access button span{margin-left:6px}
+.booking .tracker{position:sticky;top:0;z-index:2;background:#faf9f9;padding:14px 0 8px}
+.tracker progress{appearance:none;display:block;border:none;border-radius:8px;background:#e9e5e6;height:7px;overflow:hidden;margin:9px 0 6px}
+.tracker progress::-webkit-progress-bar{background:#e9e5e6}
+.tracker progress::-webkit-progress-value{background:linear-gradient(100deg,#ff385c,#d70466);border-radius:8px}
+.tracker progress::-moz-progress-bar{background:#e31c5f;border-radius:8px}
+.tracker .bar{gap:6px;font-size:15px;min-height:27px}
+.tracker .quiet{padding:4px 0;color:#a91140;font-size:13px}
+#percent{font-weight:700;color:#ba1049;font-variant-numeric:tabular-nums}
+.booking :is(article,input,select,.country,button){scroll-margin-top:116px}
+.booking article{padding-top:15px}
+.booking section .grid{margin-bottom:10px}
+.cardHead,.fold{display:flex;align-items:center;gap:12px}
+.cardHead{margin-bottom:14px}
+.cardHead h2{flex:1;min-width:0;margin:0}
+.fold{padding:0;background:none;color:inherit;text-align:left;min-height:44px;font-size:19px;letter-spacing:-.4px;width:100%}
+.fold svg{flex:none;transform:rotate(180deg)}
+.folded .fold svg{transform:none}
+.personTitle{flex:1;min-width:0;overflow-wrap:anywhere}
+.done,.stamp{background:#e1f5ed;color:#096945;display:grid;place-items:center;border-radius:50%;width:26px;height:26px;flex:none;font-size:16px}
+.booking .remove{color:#a12e32;font-size:13px}
+.booking .folded{padding-block:12px}
+.folded .cardHead{margin:0}
+.folded>:not(.cardHead){display:none}
+.finish{padding-top:6px}
+.finish button{min-height:48px}
+.finish button[type=submit]{margin-left:auto}
+.receipt{text-align:center;padding-block:44px}
+.stamp{width:56px;height:56px;margin:0 auto 20px;font-size:28px}
+.receipt p{margin:0}
+@media(max-width:620px){
+ .booking .tracker{padding-top:8px}
+ .tracker .bar{font-size:14px}
+ .tracker small{font-size:12px}
+ .booking .fold{font-size:17px;gap:8px}
+ .booking .cardHead{gap:8px}
+ .booking .ordinal{width:32px;font-size:12px;padding:7px 3px}
+}
+.ageFlag{font-size:12px;color:#804b14;background:#fff3dc;padding:3px 7px;border-radius:10px;letter-spacing:0}

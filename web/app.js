@@ -38,7 +38,7 @@ const tips={
   phoneCountry:'Elige el país del número de teléfono, aunque vivas en otro país.',
   phone:'Escribe el número con su código de área. El indicativo del país ya está seleccionado.',
   residenceCountry:'País donde vives habitualmente. Puede ser diferente a tu nacionalidad.',
-  residenceCountry:'País de residencia',originCountry:'País de origen',residence:'Ciudad donde vives habitualmente.',
+  residence:'Ciudad donde vives habitualmente.',
   originCountry:'País desde donde viajas a Armenia para esta estadía.',
   origin:'Ciudad desde donde viajas a Armenia. No es tu lugar de nacimiento.',
 }
@@ -286,20 +286,45 @@ function review(b,code){
   })
 }
 
+function receipt(title,text,success=true){
+  main.className='booking welcome'
+  main.innerHTML=`<section class=receipt>
+    <span class=stamp aria-hidden=true>${success?'✓':'!'}</span>
+    <h1 tabindex="-1">${title}</h1><p>${text}</p></section>`
+  $('main h1').focus()
+}
+
 function guest(){
-  main.className='narrow'
-  main.innerHTML=`<h1>Registro de huéspedes</h1><p>Ingresa el código que recibiste de tu anfitrión.</p>
-    <section><form method=post class=access>
-    ${input('code','Código de acceso','password','required autocomplete=one-time-code autocapitalize=none spellcheck=false')}
-    <button type=submit>Continuar</button>
-    </form></section>`
+  main.className='booking welcome'
+  main.innerHTML=`<section class=entry>
+    <img src="/armenia.svg" alt="" width=720 height=184>
+    <div class=entryBody>
+      <div class=kicker>Armenia · Quindío</div>
+      <h1>Registro de huéspedes</h1>
+      <p>Ingresa el código que recibiste de tu anfitrión para preparar tu llegada.</p>
+      <form method=post class=access>
+        ${input('code','Código de acceso','password','required autocomplete=one-time-code autocapitalize=none spellcheck=false placeholder="XXXX-XXXX-XXXX-XXXX"')}
+        <button type=submit>Continuar <span aria-hidden=true>→</span></button>
+      </form>
+    </div></section>`
   submit(async({code})=>{
     const auth={code}
     const {expected,arrival,today,countries,purposes,correction,edit}=await api('open',auth)
-    main.innerHTML=`<h1>Datos de tu viaje</h1><p>Registra hasta ${expected} personas. Si ya enviaste datos, agrega solo a quienes faltan.</p>
+    main.className='booking narrow'
+    const arrivalLabel=new Intl.DateTimeFormat('es-CO',{dateStyle:'long',timeZone:'UTC'}).format(new Date(arrival))
+    main.innerHTML=`<div class=kicker>Llegada · ${arrivalLabel}</div>
+    <h1 tabindex="-1">Datos de tu viaje</h1>
+    <p>${expected===1?'Completa tus datos para el registro.':'Registra hasta '+expected+' personas. Si ya enviaste datos, agrega solo a quienes faltan.'}</p>
+    <div class=tracker>
+      <div class=bar><b>Progreso de este envío</b><span id=percent></span></div>
+      <progress aria-label="Campos obligatorios completos" max=100 value=0></progress>
+      <div class=bar><small id=ready aria-live=polite></small><button type=button class=quiet id=nextField>Ver qué falta ↓</button></div>
+    </div>
     <form method=post><section><h2>Sobre la estadía</h2><div class=grid>${selectField('purpose','Motivo del viaje',purposes)}${input('plate','Placa (opcional)')}</div>
     <small>El motivo y la placa se guardan con el primer envío.</small></section>
-    <div id=people></div><div class=bar><button type=button class=alt id=add>＋ Agregar huésped</button><button type=submit>Enviar registro</button></div></form>`
+    <div id=people></div><div class="bar finish"><button type=button class=alt id=add>＋ Agregar huésped</button><button type=submit>Enviar registro</button></div></form>`
+    $('main h1').focus()
+    window.scrollTo(0,0)
     if(correction){
       $('main h1').textContent='Corrige tus datos'
       $('main p').textContent='Completa de nuevo todos tus datos. El código permite un solo envío para la persona indicada por el anfitrión.'
@@ -310,7 +335,7 @@ function guest(){
     if(edit){
       $('main h1').textContent='Corrige tu reserva'
       $('main p').textContent='Revisa los datos del grupo. Puedes registrar hasta '+expected+' personas en total.'
-      $('main small').textContent='Guarda todos los cambios en un solo envío antes de las '+edit.until.slice(11,16)+' (hora de Bogotá).'
+      $('main section small').textContent='Guarda todos los cambios en un solo envío antes de las '+edit.until.slice(11,16)+' (hora de Bogotá).'
       const purpose=$('[name=purpose]')
       if(!purposes.includes(edit.purpose))purpose.add(new Option(edit.purpose,edit.purpose))
       purpose.value=edit.purpose
@@ -325,7 +350,7 @@ function guest(){
       window.addEventListener('pageshow',e=>{if(e.persisted)clear()})
       const cancel=document.createElement('button')
       cancel.type='button'
-      cancel.className='alt'
+      cancel.className='quiet'
       cancel.textContent='Salir sin guardar'
       cancel.onclick=clear
       $('main form').append(cancel)
@@ -336,20 +361,72 @@ function guest(){
     function read(el){
       return Object.fromEntries(Array.from(el.querySelectorAll('[name]'),x=>[x.name,x.value.trim()]))
     }
+    const form=people.closest('form')
+    const missing=x=>!x.value.trim()||!x.validity.valid
+    const required=parent=>Array.from(parent.querySelectorAll('[required]:enabled'))
+    const cards=()=>Array.from(people.children)
+    function expand(card,open){
+      card.classList.toggle('folded',!open)
+      card.querySelector('.fold').setAttribute('aria-expanded',String(open))
+    }
+    function progress(){
+      const inputs=required(form)
+      const pending=inputs.filter(missing)
+      const percent=pending.length?Math.floor(100*(inputs.length-pending.length)/inputs.length):100
+      $('.tracker progress').value=percent
+      $('#percent').textContent=percent+'%'
+      $('#nextField').hidden=!pending.length
+      let complete=0
+      for(const [i,card] of cards().entries()){
+        const done=!required(card).some(missing)
+        if(done)complete++
+        card.querySelector('.done').hidden=!done
+        card.querySelector('.ageFlag').hidden=card.querySelector('.minor').hidden
+        const name=card.querySelector('[name=names]').value.trim()
+        card.querySelector('.personTitle').textContent=name||'Huésped '+(i+1)
+      }
+      const summary=complete+' de '+people.children.length+' fichas listas'
+      $('#ready').textContent=!pending.length?'Todo listo para enviar':people.children.length===1?'Completa los campos obligatorios':summary
+    }
+    form.addEventListener('input',e=>{
+      const x=e.target
+      if(x.required)x.setCustomValidity(x.value&&!x.value.trim()?'Completa este campo.':'')
+      progress()
+    })
+    form.addEventListener('change',progress)
+    form.addEventListener('invalid',e=>{
+      const card=e.target.closest('article')
+      if(card)expand(card,true)
+    },true)
+    $('#nextField').onclick=()=>{
+      const target=required(form).find(missing)
+      if(!target)return
+      const card=target.closest('article')
+      if(card)expand(card,true)
+      target.focus({preventScroll:true})
+      target.scrollIntoView({block:'center'})
+    }
     function update(){
       $('#add').hidden=people.children.length>=expected
       Array.from(people.children).forEach((el,i)=>{
-        el.querySelector('h2').textContent='Huésped '+(i+1)
+        el.querySelector('.ordinal').textContent=String(i+1).padStart(2,'0')
         el.querySelector('.remove').hidden=people.children.length===1||i<(edit?.guests.length||0)
         el.querySelector('.same:not(.legacy-toggle)').hidden=i===0
         const same=i>0 && el.querySelector('.same:not(.legacy-toggle) input').checked
         const place=el.querySelector('.places')
         place.hidden=place.disabled=same
       })
+      progress()
     }
     function add(saved){
       const el=document.createElement('article')
-      el.innerHTML=`<div class=bar><h2></h2><button type=button class="remove danger">Quitar</button></div>
+      el.innerHTML=`<div class=cardHead>
+      <h2><button class=fold type=button aria-expanded=true>
+      <span class=ordinal></span><span class=personTitle></span>
+      <span class=ageFlag hidden>Menor</span>
+      <span class=done hidden aria-label="Ficha lista">✓</span>
+      <svg width=18 height=18 aria-hidden=true viewBox="0 0 20 20"><path d="M4 7l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button></h2><button type=button class="remove quiet">Quitar</button></div>
       <div class=grid>
       ${selectField('type','Tipo de documento',['CC','CE','Pasaporte','TI','RC','PPT','Otro'])}
       ${input('number',labels.number,'text','required')}
@@ -370,6 +447,7 @@ function guest(){
       ${country('originCountry','País de origen')}
       ${input('origin','Ciudad de origen','text','required')}
       </div></fieldset>`
+      el.querySelector('.fold').onclick=()=>expand(el,el.classList.contains('folded'))
       const birth=el.querySelector('[name=birthDate]')
       birth.oninput=()=>{
         const dob=birth.value
@@ -411,13 +489,23 @@ function guest(){
           el.keepLegacy=()=>legacy.disabled
         }
       }
+      if(!saved)for(const card of cards()){
+        if(!required(card).some(missing))expand(card,false)
+      }
       people.append(el)
       initCountries(el)
+      if(saved){
+        if(people.children.length>1)expand(el,false)
+        return
+      }
       update()
-      if(!saved&&people.children.length>1)el.querySelector('[name=type]').focus()
+      if(people.children.length>1){
+        el.scrollIntoView({block:'start'})
+        el.querySelector('.fold').focus({preventScroll:true})
+      }
     }
     $('#add').onclick=()=>add()
-    if(edit)edit.guests.forEach(add)
+    if(edit){edit.guests.forEach(add);update()}
     else add()
     submit(async d=>{
       const first=read(people.firstElementChild)
@@ -430,23 +518,24 @@ function guest(){
       try{
         await api('submit',{...auth,guests,purpose:d.purpose,plate:d.plate,groupEdit:!!edit})
       }catch(error){
+        if(error.status===400)cards().forEach(card=>expand(card,true))
         if(edit&&error.status===403){
           clearTimeout(expiryTimer)
-          main.innerHTML='<section><h1>Código inactivo</h1><p>Contacta a tu anfitrión para solicitar otro código.</p></section>'
+          receipt('Código inactivo','Contacta a tu anfitrión para solicitar otro código.',false)
           return
         }
         throw error
       }
       if(edit){
         clearTimeout(expiryTimer)
-        main.innerHTML='<section><h1>Cambios guardados</h1><p>El código ya no está activo. Puedes cerrar esta página.</p></section>'
+        receipt('Cambios guardados','Tu reserva se actualizó y el código quedó desactivado. Puedes cerrar esta página.')
         return
       }
       if(correction){
-        main.innerHTML='<section><h1>Corrección recibida</h1><p>El código ya no está activo.</p></section>'
+        receipt('Corrección recibida','El código ya no está activo.')
         return
       }
-      main.innerHTML='<section><h1>Envío recibido</h1><p>Al completar el grupo, el código se desactiva. Los documentos repetidos conservan sus datos anteriores. Para hacer cambios, pide un nuevo código a tu anfitrión.</p></section>'
+      receipt('Envío recibido','Si faltan huéspedes, usa el mismo código para agregarlos. Al completar el grupo se desactiva. Para corregir datos, pide un código nuevo a tu anfitrión.')
     })
   })
 }
