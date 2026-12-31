@@ -140,6 +140,15 @@ async function copy(button,value){
   }
 }
 const dates=b=>b.start.replace('T',' ')+' → '+b.end.replace('T',' ')+' · Bogotá'
+const months=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic']
+function shortDates(b){
+  const [year,month,day]=b.start.slice(0,10).split('-').map(Number)
+  const [endYear,endMonth,endDay]=b.end.slice(0,10).split('-').map(Number)
+  const start=months[month-1]+' '+day
+  const end=months[endMonth-1]+' '+endDay
+  if(year!==endYear) return start+', '+year+' – '+end+', '+endYear
+  return start+' – '+(month===endMonth?endDay:end)
+}
 const count=b=>`${b.guests.length} de ${b.expected} huéspedes`
 let selectedPeriod='today'
 const periods={today:'Hoy',upcoming:'Próximas',past:'Pasadas'}
@@ -198,7 +207,7 @@ async function list(){
       .filter(item=>item.period===selectedPeriod)
       .sort((x,y)=>selectedPeriod==='past'?y.b.end.localeCompare(x.b.end):x.b.start.localeCompare(y.b.start))
     const empty={today:'No hay reservas para hoy.',upcoming:'No hay próximas reservas.',past:'No hay reservas pasadas.'}
-    results.innerHTML=visible.map(({b,label,style})=>`<section class=bar><div><h2>${esc(b.unit)} · ${esc(b.reference)}</h2><small>${dates(b)}</small></div>
+    results.innerHTML=visible.map(({b,label,style})=>`<section class=bar><div><h2>${esc(b.unit)} · ${esc(b.reference)}</h2><small>${shortDates(b)}</small></div>
       <span class="tag ${style}">${label}</span><div>${count(b)}</div><button class=alt>Revisar</button></section>`).join('')||
       `<section>${bookings.length?empty[selectedPeriod]:'Crea tu primera reserva para compartir el registro.'}</section>`
     results.querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>review(visible[i].b))

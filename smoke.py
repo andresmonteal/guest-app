@@ -148,6 +148,13 @@ with sync_playwright() as pw:
     h.click('#back')
     expect(h.locator('[data-period=upcoming]')).to_have_attribute('aria-pressed','true')
     expect(h.locator('#results')).to_contain_text('Demo 402')
+    expect(h.locator('#results small')).to_have_text('Abr 1 – 4')
+    for start,end,expected in [
+        ('2027-01-07','2027-01-13','Ene 7 – 13'),
+        ('2027-01-29','2027-02-05','Ene 29 – Feb 5'),
+        ('2027-12-30','2028-01-02','Dic 30, 2027 – Ene 2, 2028'),
+    ]:
+        assert h.evaluate('b => shortDates(b)',dict(start=start+'T15:00',end=end+'T11:00')) == expected
     h.clock.set_fixed_time('2035-04-01T04:59:00Z')
     h.click('[data-period=today]')
     expect(h.locator('#results')).to_contain_text('No hay reservas')
