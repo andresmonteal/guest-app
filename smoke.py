@@ -147,8 +147,12 @@ with sync_playwright() as pw:
     assert g.url == link
     h.click('#back')
     expect(h.locator('[data-period=upcoming]')).to_have_attribute('aria-pressed','true')
-    expect(h.locator('#results')).to_contain_text('Demo 402')
-    expect(h.locator('#results small')).to_have_text('Abr 1 – 4')
+    def check_card():
+        expect(h.locator('#results h2')).to_have_text('Abr 1 – 4')
+        expect(h.locator('#results small')).to_have_text('Demo 402 · TEST')
+        expect(h.locator('#results .tag')).to_have_count(0)
+
+    check_card()
     for start,end,expected in [
         ('2027-01-07','2027-01-13','Ene 7 – 13'),
         ('2027-01-29','2027-02-05','Ene 29 – Feb 5'),
@@ -158,12 +162,15 @@ with sync_playwright() as pw:
     h.clock.set_fixed_time('2035-04-01T04:59:00Z')
     h.click('[data-period=today]')
     expect(h.locator('#results')).to_contain_text('No hay reservas')
-    for instant,label in [('01T05:00','Entrada hoy'),('01T20:00','En curso'),('04T15:59','Salida hoy'),('04T16:00','No hay reservas')]:
+    for instant in ['01T05:00','01T20:00','04T15:59']:
         h.clock.set_fixed_time('2035-04-'+instant+':00Z')
         h.click('[data-period=today]')
-        expect(h.locator('#results')).to_contain_text(label)
+        check_card()
+    h.clock.set_fixed_time('2035-04-04T16:00:00Z')
+    h.click('[data-period=today]')
+    expect(h.locator('#results')).to_contain_text('No hay reservas')
     h.click('[data-period=past]')
-    expect(h.locator('#results')).to_contain_text('Finalizada')
+    check_card()
     h.click('#results button')
     h.click('#delete')
     h.wait_for_selector('#new')
