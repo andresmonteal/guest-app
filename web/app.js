@@ -141,6 +141,15 @@ async function copy(button,value){
 }
 const dates=b=>b.start.replace('T',' ')+' → '+b.end.replace('T',' ')+' · Bogotá'
 const count=b=>`${b.guests.length} de ${b.expected} huéspedes`
+let selectedPeriod='today'
+const periods={today:'Hoy',upcoming:'Próximas',past:'Pasadas'}
+const bogotaDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Bogota'})
+function stayStatus(b,now){
+  if(Date.parse(b.end+'-05:00')<=now) return {period:'past',label:'Finalizada',style:'wait'}
+  if(b.start.slice(0,10)>bogotaDay.format(now)) return {period:'upcoming',label:'Próxima',style:'wait'}
+  if(Date.parse(b.start+'-05:00')>now) return {period:'today',label:'Entrada hoy',style:''}
+  return {period:'today',label:b.end.startsWith(bogotaDay.format(now))?'Salida hoy':'En curso',style:'ok'}
+}
 async function list(){
   let bookings
   try{bookings=await api('list')}catch(e){
@@ -164,10 +173,38 @@ async function list(){
   }
   main.className=''
   main.innerHTML=`<div class=bar><h1>Reservas</h1><button id=new>＋ Nueva reserva</button></div>
-  ${bookings.map(b=>`<section class=bar><div><h2>${esc(b.unit)} · ${esc(b.reference)}</h2><small>${dates(b)}</small></div>
-  <div>${count(b)}</div><button class=alt>Revisar</button></section>`).join('')||'<section>Crea tu primera reserva para compartir el registro.</section>'}`
+  <div class=periods role=group aria-label="Filtrar reservas">
+    ${Object.entries(periods).map(([key,label])=>`<button data-period="${key}">${label}</button>`).join('')}
+  </div><div id=results aria-live=polite></div>`
   $('#new').onclick=create
-  document.querySelectorAll('section button').forEach((btn,i)=>btn.onclick=()=>review(bookings[i]))
+  const results=$('#results')
+  const buttons=document.querySelectorAll('[data-period]')
+  let refreshTimer
+  function render(){
+    if(!results.isConnected) return
+    clearTimeout(refreshTimer)
+    const now=Date.now()
+    const midnight=Date.parse(bogotaDay.format(now)+'T00:00:00-05:00')+86400000
+    let next=midnight
+    for(const b of bookings){
+      for(const time of [b.start,b.end]){
+        const boundary=Date.parse(time+'-05:00')
+        if(boundary>now && boundary<next) next=boundary
+      }
+    }
+    refreshTimer=setTimeout(render,next-now)
+    buttons.forEach(btn=>btn.setAttribute('aria-pressed',btn.dataset.period===selectedPeriod))
+    const visible=bookings.map(b=>({b,...stayStatus(b,now)}))
+      .filter(item=>item.period===selectedPeriod)
+      .sort((x,y)=>selectedPeriod==='past'?y.b.end.localeCompare(x.b.end):x.b.start.localeCompare(y.b.start))
+    const empty={today:'No hay reservas para hoy.',upcoming:'No hay próximas reservas.',past:'No hay reservas pasadas.'}
+    results.innerHTML=visible.map(({b,label,style})=>`<section class=bar><div><h2>${esc(b.unit)} · ${esc(b.reference)}</h2><small>${dates(b)}</small></div>
+      <span class="tag ${style}">${label}</span><div>${count(b)}</div><button class=alt>Revisar</button></section>`).join('')||
+      `<section>${bookings.length?empty[selectedPeriod]:'Crea tu primera reserva para compartir el registro.'}</section>`
+    results.querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>review(visible[i].b))
+  }
+  buttons.forEach(btn=>btn.onclick=()=>{selectedPeriod=btn.dataset.period;render()})
+  render()
 }
 function create(){
   main.className='narrow'
@@ -184,6 +221,7 @@ function create(){
   $('.alt').onclick=list
   submit(async d=>{
     const r=await api('create',{...d,expected:Number(d.expected)})
+    selectedPeriod=stayStatus(r.booking,Date.now()).period
     review(r.booking,r.code)
   })
 }

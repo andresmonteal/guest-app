@@ -156,3 +156,6 @@ dialog textarea{display:block;width:100%;font:inherit;margin:12px 0}
  .booking .ordinal{width:32px;font-size:12px;padding:7px 3px}
 }
 .ageFlag{font-size:12px;color:#804b14;background:#fff3dc;padding:3px 7px;border-radius:10px;letter-spacing:0}
+.periods{display:flex;gap:10px;margin:16px 0 24px}
+.periods button{background:#eeeded;color:#333;border:2px solid transparent;border-radius:999px;padding:10px clamp(10px,2vw,22px);font-size:15px}
+.periods button[aria-pressed=true]{background:white;border-color:#222}
