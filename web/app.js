@@ -157,9 +157,15 @@ function stayPeriod(b,now){
   if(Date.parse(b.end+'-05:00')<=now) return 'past'
   return b.start.slice(0,10)>bogotaDay.format(now)?'upcoming':'today'
 }
+let readOnly=false
+async function loadBookings(){
+  const result=await api('list')
+  readOnly=result.readOnly===true
+  return readOnly?result.bookings:result
+}
 async function list(){
   let bookings
-  try{bookings=await api('list')}catch(e){
+  try{bookings=await loadBookings()}catch(e){
     main.className='narrow'
     if(![401,403].includes(e.status)){
       main.innerHTML=`<h1>Reservas</h1><section><p>No se pudo conectar con el servicio de reservas${e.status?' (HTTP '+e.status+')':''}. Intenta de nuevo en unos minutos.</p><button>Reintentar</button></section>`
@@ -169,7 +175,7 @@ async function list(){
     if(!local){
       const session=await fetch('/.auth/me',{cache:'no-store'}).then(r=>r.json()).catch(()=>null)
       if(session?.clientPrincipal){
-        main.innerHTML='<h1>Acceso de anfitrión</h1><section><p>Tu cuenta inició sesión, pero no tiene acceso a las reservas. Verifica que aceptaste la invitación con el rol host.</p><a href="/.auth/logout">Cerrar sesión</a></section>'
+        main.innerHTML='<h1>Acceso de anfitrión</h1><section><p>Tu cuenta inició sesión, pero no tiene acceso a las reservas. Verifica que aceptaste la invitación con el rol host o viewer.</p><a href="/.auth/logout">Cerrar sesión</a></section>'
         return
       }
     }
@@ -179,11 +185,11 @@ async function list(){
     return
   }
   main.className=''
-  main.innerHTML=`<div class=bar><h1>Reservas</h1><button id=new>＋ Nueva reserva</button></div>
+  main.innerHTML=`<div class=bar><h1>Reservas</h1>${readOnly?'<strong>Solo lectura</strong>':'<button id=new>＋ Nueva reserva</button>'}</div>
   <div class=periods role=group aria-label="Filtrar reservas">
     ${Object.entries(periods).map(([key,label])=>`<button data-period="${key}">${label}</button>`).join('')}
   </div><div id=results aria-live=polite></div>`
-  $('#new').onclick=create
+  if(!readOnly) $('#new').onclick=create
   const results=$('#results')
   const buttons=document.querySelectorAll('[data-period]')
   let refreshTimer
@@ -204,7 +210,7 @@ async function list(){
     const empty={today:'No hay reservas para hoy.',upcoming:'No hay próximas reservas.',past:'No hay reservas pasadas.'}
     results.innerHTML=visible.map(b=>`<section class=bar><div><h2>${shortDates(b)}</h2><small>${esc(b.unit)} · ${esc(b.reference)}</small></div>
       <div>${count(b)}</div><button class=alt>Revisar</button></section>`).join('')||
-      `<section>${bookings.length?empty[selectedPeriod]:'Crea tu primera reserva para compartir el registro.'}</section>`
+      `<section>${bookings.length||readOnly?empty[selectedPeriod]:'Crea tu primera reserva para compartir el registro.'}</section>`
     results.querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>review(visible[i]))
   }
   buttons.forEach(btn=>btn.onclick=()=>{selectedPeriod=btn.dataset.period;render()})
@@ -267,7 +273,7 @@ function guestCard(p,index){
   const place=(city,country)=>[city,countryName(country)].filter(Boolean).join(', ')
   return `<article class=person>
     <div class=personHeading><span class=ordinal>${String(index+1).padStart(2,'0')}</span>
-    <h2>${esc(name)}</h2>${copyButton('Copiar fila del huésped '+(index+1))}</div>
+    <h2>${esc(name)}</h2>${readOnly?'':copyButton('Copiar fila del huésped '+(index+1))}</div>
     ${p.minor?'<div class=minor>'+minorNote+'</div>':''}
     ${p.surnames?'<p>Registro anterior sin fecha de nacimiento, países ni apellidos separados.</p>':''}
     <dl class=facts>
@@ -296,20 +302,21 @@ function review(b,code){
     <p>${dates(b)}</p>
     <dl class=facts>${detail('Motivo',b.purpose)}${detail('Placa',b.plate||'—')}</dl></section>
     <section class=sharing>
-      <div class=bar><h2>Acceso de huéspedes</h2>${active?'<button class=quiet id=revoke>Revocar</button>':''}</div>
+      <div class=bar><h2>Acceso de huéspedes</h2>${active&&!readOnly?'<button class=quiet id=revoke>Revocar</button>':''}</div>
       <small>${message}</small>
       ${active&&code?`<div class=shareLine><b id=secret>${code}</b>${copyButton('Copiar código','code')}</div>
         <small>Visible solo ahora. Compártelo únicamente con el titular.</small>`:''}
-      ${valid?`<div class=shareLine><span id=address>${link}</span>${copyButton('Copiar enlace','link')}</div>
+      ${valid&&!readOnly?`<div class=shareLine><span id=address>${link}</span>${copyButton('Copiar enlace','link')}</div>
       <button id=generate>Generar código</button>`:''}
     </section></div>
     <div class=bar><strong>${count(b)}</strong><small>${missing?(missing===1?'Falta 1 registro':'Faltan '+missing+' registros'):'Registro completo'}</small></div>
     <progress aria-label="Huéspedes registrados" value="${b.guests.length}" max="${b.expected}"></progress>
     ${b.guests.map(guestCard).join('')}
     ${missing?`<details><summary>Datos pendientes de registro</summary><p>${Object.values(labels).join(', ')}</p></details>`:''}
-    <button class=quiet id=delete>Eliminar reserva</button>`
+    ${readOnly?'<small>Solo lectura</small>':'<button class=quiet id=delete>Eliminar reserva</button>'}`
   $('#back').onclick=list
-  $('#refresh').onclick=async()=>{const current=(await api('list')).find(x=>x.id===id);current?review(current):list()}
+  $('#refresh').onclick=async()=>{const current=(await loadBookings()).find(x=>x.id===id);current?review(current):list()}
+  if(readOnly) return
   if(valid){
     $('#link').onclick=e=>copy(e.currentTarget,link)
     $('#generate').onclick=()=>generateCode(b)

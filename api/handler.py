@@ -27,12 +27,15 @@ def storage():
         raise RuntimeError("INIT") from None
 
 
-def authorized(headers):
+def booking_roles(headers):
     try:
         p = json.loads(base64.b64decode(headers["x-ms-client-principal"]))
-        return bool(p["userId"] and "host" in p["userRoles"] and "authenticated" in p["userRoles"])
+        roles = p["userRoles"]
+        if p["userId"] and isinstance(roles, list) and "authenticated" in roles:
+            return {"host", "viewer"}.intersection(roles)
     except Exception:
-        return False
+        pass
+    return set()
 
 
 def registration(req: func.HttpRequest):
@@ -40,11 +43,16 @@ def registration(req: func.HttpRequest):
         if req.headers.get("content-type", "").split(";")[0] != "application/json" or len(req.get_body()) > 500000:
             raise ValueError()
         data = req.get_json()
-        host = authorized(req.headers)
-        if isinstance(data, dict) and data.get("action") not in ("open", "submit") and not host:
+        roles = booking_roles(req.headers)
+        host = "host" in roles
+        viewer = "viewer" in roles and not host
+        can_read = viewer and isinstance(data, dict) and data.get("action") == "list"
+        if isinstance(data, dict) and data.get("action") not in ("open", "submit") and not (host or can_read):
             return func.HttpResponse(json.dumps({"error":"Acceso restringido."}), status_code=403, mimetype="application/json", headers={"Cache-Control":"no-store"})
         source = req.headers.get("x-forwarded-for", "unknown").split(",")[-1].strip()
-        status, body = handle(storage(), data, host, source)
+        status, body = handle(storage(), data, host, source, viewer=viewer)
+        if can_read and status == 200:
+            body = {"readOnly": True, "bookings": body}
     except RuntimeError as exc:
         code = str(exc) if str(exc) in {"CONFIG", "SDK", "INIT", "IMPORT"} else "API"
         status, body = 503, {"error": "Servicio no disponible.", "code": code}

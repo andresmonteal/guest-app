@@ -159,12 +159,12 @@ def public(b):
     return {k: v for k, v in b.items() if not k.startswith("_") and k != "hash"}
 
 
-def handle(store, data, host, source="unknown"):
+def handle(store, data, host, source="unknown", *, viewer=False):
     try:
         check(isinstance(data, dict))
         if data.get("action") in ("open", "submit"):
             check(guest_limit.allow(source), "Demasiados intentos. Espera un minuto.", 429)
-        return 200, execute(store, data, host)
+        return 200, execute(store, data, host, viewer=viewer)
     except Problem as e:
         return e.status, dict(error=e.message)
     except (ValueError, TypeError):
@@ -173,10 +173,10 @@ def handle(store, data, host, source="unknown"):
         return 503, dict(error="Servicio no disponible.")
 
 
-def execute(store, d, host):
+def execute(store, d, host, *, viewer=False):
     action = d.get("action")
     guest = action in ("open", "submit")
-    check(guest or host, "Acceso restringido.", 403)
+    check(guest or host or (viewer and action == "list"), "Acceso restringido.", 403)
     now = datetime.now(BOGOTA)
     if action == "list":
         return sorted(map(public, store.all()), key=lambda b: b["start"])

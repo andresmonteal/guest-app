@@ -65,6 +65,17 @@ class Tests(unittest.TestCase):
         self.assertNotIn("hash", r["booking"])
         return dict(id=r["booking"]["id"], code=r["code"])
 
+    def test_viewer(self):
+        booking = self.create()
+        roles = ["authenticated", "viewer"]
+        self.assertEqual(self.request("list", roles=roles),
+                         {"readOnly": True, "bookings": self.host("list")})
+        for action in ("create", "renew", "extend", "correct", "group", "revoke", "status", "delete"):
+            self.request(action, roles=roles, id=booking["id"], status=403)
+        for denied in (["viewer"], ["authenticated", "contributor"]):
+            self.request("list", roles=denied, status=403)
+        self.assertEqual(self.request("list", roles=roles + ["host"]), self.host("list"))
+
     def test_date_only_and_guest_validation(self):
         booking = dict(unit="Demo", reference="TEST", expected=2, start="2035-04-01")
         self.host("create", status=400, end=booking["start"], **booking)
